@@ -12,3 +12,9 @@
 
 # Áudio exportado em teste local
 *.mp3
+
+# Instrumentos do computador do João (pack próprio importado pelo
+# botão "Adicionar instrumento do meu computador"): ficam só na
+# máquina dele, ao lado do executável. Pack comprado é de uso
+# pessoal — NUNCA commitar nem distribuir, em nenhum nível da árvore.
+instrumentos-locais/

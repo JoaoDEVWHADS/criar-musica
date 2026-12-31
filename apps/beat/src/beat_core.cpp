@@ -15,8 +15,16 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+// Todos os caminhos que circulam pelo núcleo são UTF-8. No Windows,
+// std::filesystem::path a partir de std::string comum interpretaria
+// na página de código ANSI e quebraria pasta com acento (pack em
+// "Músicas", por exemplo); u8path interpreta como UTF-8 de verdade.
+std::filesystem::path caminhoUtf8(const std::string& caminho) {
+    return std::filesystem::u8path(caminho);
+}
+
 std::string lerArquivoTexto(const std::string& caminho, bool& ok) {
-    std::ifstream entrada(caminho, std::ios::binary);
+    std::ifstream entrada(caminhoUtf8(caminho), std::ios::binary);
     if (!entrada) {
         ok = false;
         return "";
@@ -28,7 +36,8 @@ std::string lerArquivoTexto(const std::string& caminho, bool& ok) {
 }
 
 bool escreverArquivoTexto(const std::string& caminho, const std::string& texto) {
-    std::ofstream saida(caminho, std::ios::binary | std::ios::trunc);
+    std::ofstream saida(caminhoUtf8(caminho),
+                        std::ios::binary | std::ios::trunc);
     if (!saida) return false;
     saida << texto;
     return saida.good();
@@ -83,7 +92,13 @@ std::string Json::textoDe(const std::string& chave, const std::string& padrao) c
 int Json::inteiroDe(const std::string& chave, int padrao) const {
     const Json* valor = campo(chave);
     if (valor && valor->tipo == Tipo::Numero) {
-        return static_cast<int>(std::llround(valor->numero));
+        // Guarda só contra overflow de representação (número fora
+        // do inteiro de 32 bits num JSON editado à mão): dentro da
+        // faixa, o valor volta exato, sem corte nenhum.
+        const double arredondado = std::round(valor->numero);
+        if (arredondado >= 2147483647.0) return 2147483647;
+        if (arredondado <= -2147483648.0) return -2147483647 - 1;
+        return static_cast<int>(arredondado);
     }
     return padrao;
 }
@@ -432,7 +447,7 @@ void juntarTexto(std::vector<unsigned char>& saida, const char* texto) {
 } // namespace
 
 bool lerWav(const std::string& caminho, Amostra& saida, std::string& erro) {
-    std::ifstream entrada(caminho, std::ios::binary);
+    std::ifstream entrada(caminhoUtf8(caminho), std::ios::binary);
     if (!entrada) {
         erro = "não consegui abrir o arquivo " + caminho;
         return false;
@@ -544,7 +559,8 @@ bool escreverWav(const std::string& caminho, const std::vector<float>& estereo,
             std::lround(limitado * 32767.0f));
         juntarU16(bytes, static_cast<std::uint16_t>(inteiro));
     }
-    std::ofstream saida(caminho, std::ios::binary | std::ios::trunc);
+    std::ofstream saida(caminhoUtf8(caminho),
+                        std::ios::binary | std::ios::trunc);
     if (!saida) {
         erro = "não consegui criar o arquivo " + caminho;
         return false;
@@ -584,19 +600,63 @@ std::vector<const InstrumentoDef*> Catalogo::daCategoria(
     return resultado;
 }
 
-bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
-                      std::vector<std::string>& avisos) {
-    saida.instrumentos.clear();
+int InstrumentoDef::totalAmostras() const {
+    int total = 0;
+    for (const NotaAmostrada& nota : notas) {
+        if (!nota.arquivo.empty()) ++total;
+    }
+    for (const Peca& peca : pecas) {
+        if (!peca.arquivo.empty()) ++total;
+    }
+    return total;
+}
+
+int InstrumentoDef::amostrasEmCache() const {
+    int total = 0;
+    for (const NotaAmostrada& nota : notas) {
+        if (nota.carregada && !nota.amostra.vazia()) ++total;
+    }
+    for (const Peca& peca : pecas) {
+        if (peca.carregada && !peca.amostra.vazia()) ++total;
+    }
+    return total;
+}
+
+std::size_t Catalogo::bytesEmCache() const {
+    std::size_t total = 0;
+    for (const InstrumentoDef& instrumento : instrumentos) {
+        total += instrumento.bytesEmCache;
+    }
+    return total;
+}
+
+int Catalogo::instrumentosCarregados() const {
+    int total = 0;
+    for (const InstrumentoDef& instrumento : instrumentos) {
+        if (instrumento.samplesTentados) ++total;
+    }
+    return total;
+}
+
+namespace {
+
+// Acrescenta ao catálogo os instrumentos de uma pasta (sem limpar
+// nem ordenar: quem chama decide), lendo SÓ os manifestos — nenhum
+// WAV é aberto aqui (carregamento preguiçoso; ver
+// garantirInstrumentoCarregado). marcarLocal = true pra pasta
+// instrumentos-locais/: tudo que vem de lá é do computador do João.
+bool carregarDePasta(const std::string& pastaInstrumentos, bool marcarLocal,
+                     Catalogo& saida, std::vector<std::string>& avisos) {
     namespace fs = std::filesystem;
     std::error_code erroFs;
-    if (!fs::is_directory(pastaInstrumentos, erroFs)) {
+    if (!fs::is_directory(caminhoUtf8(pastaInstrumentos), erroFs)) {
         avisos.push_back("pasta de instrumentos não encontrada: " +
                          pastaInstrumentos);
         return false;
     }
     std::vector<fs::path> manifestos;
-    for (const auto& item :
-         fs::recursive_directory_iterator(pastaInstrumentos, erroFs)) {
+    for (const auto& item : fs::recursive_directory_iterator(
+             caminhoUtf8(pastaInstrumentos), erroFs)) {
         if (item.is_regular_file(erroFs) &&
             item.path().filename() == "instrumento.json") {
             manifestos.push_back(item.path());
@@ -605,26 +665,33 @@ bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
     std::sort(manifestos.begin(), manifestos.end());
     for (const fs::path& manifesto : manifestos) {
         bool ok = false;
-        const std::string texto = lerArquivoTexto(manifesto.string(), ok);
+        const std::string texto = lerArquivoTexto(manifesto.u8string(), ok);
         Json json;
         std::string erro;
         if (!ok || !analisarJson(texto, json, erro)) {
             avisos.push_back("manifesto ilegível, ignorado: " +
-                             manifesto.string() +
+                             manifesto.u8string() +
                              (erro.empty() ? "" : " (" + erro + ")"));
             continue;
         }
         InstrumentoDef def;
         def.id = json.textoDe("id");
         def.nome = json.textoDe("nome", def.id);
-        def.categoria = json.textoDe("categoria", "melodico");
+        // Categoria tolerante: qualquer texto com "bater" é bateria;
+        // o resto é melódico. Manifesto novo não precisa recompilar.
+        def.categoria =
+            json.textoDe("categoria", "melodico").find("bater") !=
+                    std::string::npos
+                ? "bateria"
+                : "melodico";
         def.tipo = json.textoDe("tipo", def.id);
+        def.local = marcarLocal || json.boolDe("local", false);
         def.sustenta = json.boolDe("sustenta", false);
         def.loopInicioMs = json.inteiroDe("loopInicioMs", 0);
         def.loopFimMs = json.inteiroDe("loopFimMs", 0);
-        def.pasta = manifesto.parent_path().string();
+        def.pasta = manifesto.parent_path().u8string();
         if (def.id.empty()) {
-            avisos.push_back("manifesto sem id, ignorado: " + manifesto.string());
+            avisos.push_back("manifesto sem id, ignorado: " + manifesto.u8string());
             continue;
         }
         if (saida.porId(def.id)) {
@@ -637,13 +704,8 @@ bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
                 NotaAmostrada nota;
                 nota.midi = notaJson.inteiroDe("midi", 60);
                 nota.arquivo = notaJson.textoDe("arquivo");
-                if (!nota.arquivo.empty()) {
-                    const std::string caminho =
-                        (fs::path(def.pasta) / nota.arquivo).string();
-                    std::string erroWav;
-                    nota.carregada = lerWav(caminho, nota.amostra, erroWav);
-                    if (!nota.carregada) avisos.push_back(erroWav);
-                }
+                // WAV não é lido na abertura: só o caminho fica
+                // guardado, pra ler quando o instrumento for usado.
                 def.notas.push_back(std::move(nota));
             }
         }
@@ -654,26 +716,804 @@ bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
                 peca.id = pecaJson.textoDe("id");
                 peca.nome = pecaJson.textoDe("nome", peca.id);
                 peca.arquivo = pecaJson.textoDe("arquivo");
-                peca.temNota = pecaJson.boolDe("temNota", false);
-                peca.midiBase = pecaJson.inteiroDe("midiBase", 36);
-                if (!peca.arquivo.empty()) {
-                    const std::string caminho =
-                        (fs::path(def.pasta) / peca.arquivo).string();
-                    std::string erroWav;
-                    peca.carregada = lerWav(caminho, peca.amostra, erroWav);
-                    if (!peca.carregada) avisos.push_back(erroWav);
+                // Nota padrão da peça: o manifesto das baterias usa
+                // "notaMidiPadrao"; "midiBase"/"midi" também valem.
+                peca.midiBase = pecaJson.inteiroDe(
+                    "notaMidiPadrao",
+                    pecaJson.inteiroDe("midiBase",
+                                       pecaJson.inteiroDe("midi", 36)));
+                // Extensão da nota declarada no manifesto (timbal/
+                // 808): "notaMinima"/"notaMaxima" em número MIDI.
+                if (pecaJson.campo("notaMinima") &&
+                    pecaJson.campo("notaMaxima")) {
+                    peca.temExtensaoNota = true;
+                    peca.notaMinima = pecaJson.inteiroDe("notaMinima", 0);
+                    peca.notaMaxima = pecaJson.inteiroDe("notaMaxima", 0);
                 }
+                if (pecaJson.campo("temNota")) {
+                    peca.temNota = pecaJson.boolDe("temNota", false);
+                } else {
+                    // Sem o campo, só timbal/808/tom têm nota.
+                    peca.temNota = peca.id.find("timbal") != std::string::npos ||
+                                   peca.id.find("808") != std::string::npos ||
+                                   peca.id.find("tom") != std::string::npos;
+                }
+                // Idem: o WAV da peça só é lido ao usar o kit.
                 def.pecas.push_back(std::move(peca));
             }
         }
+        if (!def.pecas.empty() && def.notas.empty()) {
+            def.categoria = "bateria";
+        }
         saida.instrumentos.push_back(std::move(def));
     }
-    std::sort(saida.instrumentos.begin(), saida.instrumentos.end(),
+    return true;
+}
+
+void ordenarCatalogo(Catalogo& catalogo) {
+    std::sort(catalogo.instrumentos.begin(), catalogo.instrumentos.end(),
               [](const InstrumentoDef& a, const InstrumentoDef& b) {
                   if (a.categoria != b.categoria) return a.categoria < b.categoria;
+                  // De fábrica antes dos do computador, dentro da
+                  // categoria; depois por nome.
+                  if (a.local != b.local) return !a.local;
                   return a.nome < b.nome;
               });
+}
+
+} // namespace
+
+bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
+                      std::vector<std::string>& avisos) {
+    saida.instrumentos.clear();
+    const bool ok = carregarDePasta(pastaInstrumentos, false, saida, avisos);
+    ordenarCatalogo(saida);
+    return ok;
+}
+
+bool carregarCatalogos(const std::string& pastaFabrica,
+                       const std::string& pastaLocais, Catalogo& saida,
+                       std::vector<std::string>& avisos) {
+    saida.instrumentos.clear();
+    const bool fabricaOk = carregarDePasta(pastaFabrica, false, saida, avisos);
+    // Pasta de instrumentos locais ausente é o normal pra quem nunca
+    // importou pack: nada quebra e nenhum aviso é gerado por isso.
+    bool locaisOk = false;
+    std::error_code erroFs;
+    if (std::filesystem::is_directory(caminhoUtf8(pastaLocais), erroFs)) {
+        locaisOk = carregarDePasta(pastaLocais, true, saida, avisos);
+    }
+    ordenarCatalogo(saida);
+    return fabricaOk || locaisOk;
+}
+
+std::string nomeExibicaoInstrumento(const InstrumentoDef& def) {
+    const std::string sufixo = " (meu computador)";
+    if (!def.local) return def.nome;
+    if (def.nome.size() >= sufixo.size() &&
+        def.nome.compare(def.nome.size() - sufixo.size(), sufixo.size(),
+                         sufixo) == 0) {
+        return def.nome;
+    }
+    return def.nome + sufixo;
+}
+
+// ==================================================================
+// Carregamento preguiçoso dos WAVs (cache em RAM)
+// ==================================================================
+namespace {
+
+bool idProtegido(const std::vector<std::string>& protegidos,
+                 const std::string& id) {
+    return std::find(protegidos.begin(), protegidos.end(), id) !=
+           protegidos.end();
+}
+
+// Libera os samples de um instrumento do cache. Volta ao estado de
+// recém-listado: na próxima vez que for usado, relê do disco.
+void descartarSamples(const InstrumentoDef& def) {
+    for (const NotaAmostrada& nota : def.notas) {
+        nota.amostra = Amostra();
+        nota.carregada = false;
+        nota.tentouCarregar = false;
+        nota.erroCarregamento.clear();
+    }
+    for (const Peca& peca : def.pecas) {
+        peca.amostra = Amostra();
+        peca.carregada = false;
+        peca.tentouCarregar = false;
+        peca.erroCarregamento.clear();
+    }
+    def.samplesTentados = false;
+    def.erroSamples.clear();
+    def.bytesEmCache = 0;
+}
+
+std::size_t bytesDaAmostra(const Amostra& amostra) {
+    return amostra.dados.size() * sizeof(float);
+}
+
+} // namespace
+
+void limitarCacheInstrumentos(const Catalogo& catalogo,
+                              const std::vector<std::string>& idsProtegidos) {
+    while (catalogo.bytesEmCache() > catalogo.limiteCacheBytes) {
+        const InstrumentoDef* vitima = nullptr;
+        for (const InstrumentoDef& def : catalogo.instrumentos) {
+            if (!def.samplesTentados || def.bytesEmCache == 0) continue;
+            if (idProtegido(idsProtegidos, def.id)) continue;
+            if (!vitima || def.ultimoUso < vitima->ultimoUso) vitima = &def;
+        }
+        // Só sobrou instrumento protegido (em uso no projeto):
+        // nunca descarta quem está tocando/exportando, mesmo acima
+        // do teto — o teto é só pra cache fora de uso.
+        if (!vitima) return;
+        descartarSamples(*vitima);
+    }
+}
+
+ResultadoCargaInstrumento garantirInstrumentoCarregado(
+    const Catalogo& catalogo, const std::string& instrumentoId,
+    const std::vector<std::string>& idsProtegidos) {
+    ResultadoCargaInstrumento resultado;
+    const InstrumentoDef* def = catalogo.porId(instrumentoId);
+    if (!def) return resultado;
+    resultado.encontrado = true;
+    def->ultimoUso = ++catalogo.relogioUso;
+    if (def->samplesTentados) {
+        // Cache (inclusive cache de erro): não relê disco nem
+        // repete aviso a cada prévia/ciclo do contínuo. O teto de
+        // cache continua valendo pros outros instrumentos.
+        resultado.jaEstavaCarregado = true;
+        resultado.amostrasCarregadas = def->amostrasEmCache();
+        resultado.amostrasComErro =
+            def->totalAmostras() - resultado.amostrasCarregadas;
+        std::vector<std::string> protegidos = idsProtegidos;
+        protegidos.push_back(def->id);
+        limitarCacheInstrumentos(catalogo, protegidos);
+        return resultado;
+    }
+    std::size_t bytes = 0;
+    for (const NotaAmostrada& nota : def->notas) {
+        if (nota.arquivo.empty()) continue;
+        const std::string caminho =
+            (caminhoUtf8(def->pasta) / caminhoUtf8(nota.arquivo)).u8string();
+        std::string erroWav;
+        nota.tentouCarregar = true;
+        nota.carregada = lerWav(caminho, nota.amostra, erroWav) &&
+                         !nota.amostra.vazia();
+        if (nota.carregada) {
+            ++resultado.amostrasCarregadas;
+            bytes += bytesDaAmostra(nota.amostra);
+        } else {
+            nota.amostra = Amostra();
+            nota.erroCarregamento =
+                erroWav.empty() ? "arquivo WAV vazio: " + caminho : erroWav;
+            ++resultado.amostrasComErro;
+            resultado.avisos.push_back(
+                "não consegui carregar um som do instrumento " + def->nome +
+                " (" + nota.erroCarregamento +
+                "); essa nota toca com som de reserva");
+        }
+    }
+    for (const Peca& peca : def->pecas) {
+        if (peca.arquivo.empty()) continue;
+        const std::string caminho =
+            (caminhoUtf8(def->pasta) / caminhoUtf8(peca.arquivo)).u8string();
+        std::string erroWav;
+        peca.tentouCarregar = true;
+        peca.carregada = lerWav(caminho, peca.amostra, erroWav) &&
+                         !peca.amostra.vazia();
+        if (peca.carregada) {
+            ++resultado.amostrasCarregadas;
+            bytes += bytesDaAmostra(peca.amostra);
+        } else {
+            peca.amostra = Amostra();
+            peca.erroCarregamento =
+                erroWav.empty() ? "arquivo WAV vazio: " + caminho : erroWav;
+            ++resultado.amostrasComErro;
+            resultado.avisos.push_back(
+                "não consegui carregar a peça " + peca.nome +
+                " do instrumento " + def->nome + " (" +
+                peca.erroCarregamento +
+                "); essa peça toca com som de reserva");
+        }
+    }
+    def->samplesTentados = true;
+    def->bytesEmCache = bytes;
+    def->erroSamples = resultado.avisos.empty() ? "" : resultado.avisos[0];
+    // Recém-carregado e protegidos nunca são a vítima do descarte.
+    std::vector<std::string> protegidos = idsProtegidos;
+    protegidos.push_back(def->id);
+    limitarCacheInstrumentos(catalogo, protegidos);
+    return resultado;
+}
+
+// ==================================================================
+// Instrumento do meu computador (pack próprio)
+// ==================================================================
+namespace {
+
+// Minúsculas sem acento, pra comparar nome de arquivo, gerar id e
+// detectar nota: "Dó", "DO" e "do" viram todos "do". Caractere fora
+// do latim comum vira espaço (separador).
+std::string dobrarTexto(const std::string& texto) {
+    std::string saida;
+    for (std::size_t i = 0; i < texto.size();) {
+        const unsigned char c = static_cast<unsigned char>(texto[i]);
+        if (c < 0x80) {
+            saida += static_cast<char>(
+                (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+            ++i;
+            continue;
+        }
+        // Decodifica o codepoint UTF-8 (2 a 4 bytes).
+        unsigned int cp = 0;
+        std::size_t bytes = 1;
+        if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; bytes = 2; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; bytes = 3; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; bytes = 4; }
+        bool valido = bytes > 1 && i + bytes <= texto.size();
+        if (valido) {
+            for (std::size_t j = 1; j < bytes; ++j) {
+                const unsigned char cont =
+                    static_cast<unsigned char>(texto[i + j]);
+                if ((cont & 0xC0) != 0x80) { valido = false; break; }
+                cp = (cp << 6) | (cont & 0x3F);
+            }
+        }
+        if (!valido) {
+            saida += ' ';
+            ++i;
+            continue;
+        }
+        i += bytes;
+        char dobrado = ' ';
+        if ((cp >= 0xC0 && cp <= 0xC5) || (cp >= 0xE0 && cp <= 0xE5) ||
+            cp == 0xAA) dobrado = 'a';
+        else if ((cp >= 0xC8 && cp <= 0xCB) || (cp >= 0xE8 && cp <= 0xEB)) dobrado = 'e';
+        else if ((cp >= 0xCC && cp <= 0xCF) || (cp >= 0xEC && cp <= 0xEF)) dobrado = 'i';
+        else if ((cp >= 0xD2 && cp <= 0xD6) || (cp >= 0xF2 && cp <= 0xF6) ||
+                 cp == 0xBA) dobrado = 'o';
+        else if ((cp >= 0xD9 && cp <= 0xDC) || (cp >= 0xF9 && cp <= 0xFC)) dobrado = 'u';
+        else if (cp == 0xC7 || cp == 0xE7) dobrado = 'c';
+        else if (cp == 0xD1 || cp == 0xF1) dobrado = 'n';
+        else if (cp == 0xDD || cp == 0xFD || cp == 0xFF) dobrado = 'y';
+        saida += dobrado;
+    }
+    return saida;
+}
+
+bool ehLetraOuDigito(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+std::string aparar(const std::string& texto) {
+    const std::size_t inicio = texto.find_first_not_of(" \t\r\n");
+    if (inicio == std::string::npos) return "";
+    const std::size_t fim = texto.find_last_not_of(" \t\r\n");
+    return texto.substr(inicio, fim - inicio + 1);
+}
+
+// "Arrochadeira do João!" -> "arrochadeira-do-joao"
+std::string slug(const std::string& texto) {
+    const std::string dobrado = dobrarTexto(texto);
+    std::string saida;
+    for (const char c : dobrado) {
+        if (ehLetraOuDigito(c)) {
+            saida += c;
+        } else if (!saida.empty() && saida.back() != '-') {
+            saida += '-';
+        }
+    }
+    while (!saida.empty() && saida.back() == '-') saida.pop_back();
+    return saida;
+}
+
+std::string nomeArquivoDe(const std::string& caminho) {
+    return caminhoUtf8(caminho).filename().u8string();
+}
+
+std::string semExtensao(const std::string& nomeArquivo) {
+    const std::size_t ponto = nomeArquivo.find_last_of('.');
+    if (ponto == std::string::npos || ponto == 0) return nomeArquivo;
+    return nomeArquivo.substr(0, ponto);
+}
+
+std::string extensaoMinuscula(const std::string& nomeArquivo) {
+    const std::size_t ponto = nomeArquivo.find_last_of('.');
+    if (ponto == std::string::npos) return "";
+    return dobrarTexto(nomeArquivo.substr(ponto));
+}
+
+// Nome de destino seguro no Windows, mantendo acentos: troca os
+// caracteres proibidos em nome de arquivo por hífen.
+std::string sanitizarNomeDestino(const std::string& nomeArquivo) {
+    std::string saida;
+    for (const char c : nomeArquivo) {
+        if (c == '<' || c == '>' || c == ':' || c == '"' || c == '/' ||
+            c == '\\' || c == '|' || c == '?' || c == '*' ||
+            static_cast<unsigned char>(c) < 0x20) {
+            saida += '-';
+        } else {
+            saida += c;
+        }
+    }
+    saida = aparar(saida);
+    if (saida.empty() || saida == "." || saida == "..") return "arquivo.wav";
+    return saida;
+}
+
+// Nome da peça a partir do arquivo: "Timbal_Arrocha-01" vira
+// "Timbal Arrocha 01".
+std::string nomePecaDe(const std::string& nomeArquivo) {
+    std::string nome = semExtensao(nomeArquivo);
+    for (char& c : nome) {
+        if (c == '_' || c == '-') c = ' ';
+    }
+    std::string saida;
+    bool espacoAnterior = true;
+    for (const char c : nome) {
+        if (c == ' ' || c == '\t') {
+            if (!espacoAnterior) saida += ' ';
+            espacoAnterior = true;
+        } else {
+            saida += c;
+            espacoAnterior = false;
+        }
+    }
+    saida = aparar(saida);
+    return saida.empty() ? nomeArquivo : saida;
+}
+
+// Timbal, 808 e tom são peças com nota. A comparação é por palavra
+// do nome (separada por _, -, espaço...), pra "custom" não virar tom.
+bool pecaComNotaPeloNome(const std::string& nomeArquivo) {
+    const std::string dobrado = dobrarTexto(semExtensao(nomeArquivo));
+    std::string palavra;
+    auto conferir = [&palavra]() {
+        const bool comNota =
+            palavra.find("808") != std::string::npos ||
+            palavra.rfind("timbal", 0) == 0 || palavra == "tom" ||
+            palavra == "toms" ||
+            (palavra.rfind("tom", 0) == 0 && palavra.size() > 3 &&
+             palavra[3] >= '0' && palavra[3] <= '9');
+        palavra.clear();
+        return comNota;
+    };
+    for (const char c : dobrado) {
+        if (ehLetraOuDigito(c)) {
+            palavra += c;
+        } else if (!palavra.empty() && conferir()) {
+            return true;
+        }
+    }
+    return !palavra.empty() && conferir();
+}
+
+} // namespace
+
+bool detectarNotaNoNomeArquivo(const std::string& nomeArquivo, int& midi) {
+    const std::string texto =
+        dobrarTexto(semExtensao(nomeArquivoDe(nomeArquivo)));
+    const std::size_t n = texto.size();
+    auto ehDigito = [](char c) { return c >= '0' && c <= '9'; };
+    auto ehSeparador = [](char c) {
+        return c == '-' || c == '_' || c == ' ' || c == '.';
+    };
+    // Depois do nome da nota: acidente opcional (#, b, sustenido,
+    // bemol, sharp, flat, com ou sem separador) e a oitava (um
+    // dígito). Devolve a posição depois da oitava, ou npos.
+    auto lerAcidenteEOitava = [&](std::size_t pos, int& acidente,
+                                  int& oitava) -> bool {
+        acidente = 0;
+        std::size_t p = pos;
+        std::size_t q = p;
+        while (q < n && ehSeparador(texto[q])) ++q;
+        const struct {
+            const char* palavra;
+            int valor;
+        } acidentes[] = {{"sustenido", 1}, {"bemol", -1},
+                         {"sharp", 1},     {"flat", -1}};
+        bool achouPalavra = false;
+        for (const auto& acidentePalavra : acidentes) {
+            const std::size_t tamanho = std::strlen(acidentePalavra.palavra);
+            if (texto.compare(q, tamanho, acidentePalavra.palavra) == 0) {
+                acidente = acidentePalavra.valor;
+                p = q + tamanho;
+                achouPalavra = true;
+                break;
+            }
+        }
+        if (!achouPalavra) {
+            if (p < n && texto[p] == '#') {
+                acidente = 1;
+                ++p;
+            } else if (p < n && texto[p] == 'b' && p + 1 < n &&
+                       (ehDigito(texto[p + 1]) ||
+                        (ehSeparador(texto[p + 1]) && p + 2 < n &&
+                         ehDigito(texto[p + 2])))) {
+                acidente = -1;
+                ++p;
+            }
+        }
+        while (p < n && ehSeparador(texto[p])) ++p;
+        if (p >= n || !ehDigito(texto[p])) return false;
+        if (p + 1 < n && ehDigito(texto[p + 1])) return false; // oitava é 1 dígito
+        oitava = texto[p] - '0';
+        return true;
+    };
+
+    const struct {
+        const char* nome;
+        int semitom;
+    } notasPortugues[] = {{"sol", 7}, {"do", 0}, {"re", 2}, {"mi", 4},
+                          {"fa", 5},  {"la", 9}, {"si", 11}};
+    for (std::size_t i = 0; i < n; ++i) {
+        // A nota precisa começar numa fronteira: início do nome ou
+        // depois de separador. "faixa1" e "bateria2" não detectam.
+        if (i > 0 && (ehLetraOuDigito(texto[i - 1]) || texto[i - 1] == '#')) {
+            continue;
+        }
+        // Padrão midi60 / midi-60.
+        if (texto.compare(i, 4, "midi") == 0) {
+            std::size_t p = i + 4;
+            while (p < n && ehSeparador(texto[p])) ++p;
+            int valor = 0;
+            int digitos = 0;
+            while (p < n && ehDigito(texto[p]) && digitos < 3) {
+                valor = valor * 10 + (texto[p] - '0');
+                ++p;
+                ++digitos;
+            }
+            if (digitos > 0 && valor <= 127 &&
+                (p >= n || !ehDigito(texto[p]))) {
+                midi = valor;
+                return true;
+            }
+            continue;
+        }
+        bool detectou = false;
+        for (const auto& nota : notasPortugues) {
+            const std::size_t tamanho = std::strlen(nota.nome);
+            if (texto.compare(i, tamanho, nota.nome) != 0) continue;
+            int acidente = 0;
+            int oitava = 0;
+            if (lerAcidenteEOitava(i + tamanho, acidente, oitava)) {
+                const int valor = (oitava + 1) * 12 + nota.semitom + acidente;
+                if (valor >= 0 && valor <= 127) {
+                    midi = valor;
+                    detectou = true;
+                }
+            }
+            break;
+        }
+        if (detectou) return true;
+        // Inglês: C4, F#3, Db4, A2...
+        const char letra = texto[i];
+        const int semitom = letra == 'c'   ? 0
+                            : letra == 'd' ? 2
+                            : letra == 'e' ? 4
+                            : letra == 'f' ? 5
+                            : letra == 'g' ? 7
+                            : letra == 'a' ? 9
+                            : letra == 'b' ? 11
+                                           : -1;
+        if (semitom >= 0) {
+            int acidente = 0;
+            int oitava = 0;
+            if (lerAcidenteEOitava(i + 1, acidente, oitava)) {
+                const int valor = (oitava + 1) * 12 + semitom + acidente;
+                if (valor >= 0 && valor <= 127) {
+                    midi = valor;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool registrarInstrumentoLocal(const std::string& pastaInstrumentosLocais,
+                               const std::string& nome,
+                               const std::string& categoria,
+                               const std::vector<std::string>& arquivosWav,
+                               int notaBaseMidi,
+                               ResultadoRegistroLocal& resultado,
+                               std::string& erro,
+                               std::vector<std::string>& avisos) {
+    namespace fs = std::filesystem;
+    resultado = ResultadoRegistroLocal();
+    erro.clear();
+    const std::string nomeLimpo = aparar(nome);
+    if (nomeLimpo.empty()) {
+        erro = "Dê um nome ao instrumento antes de confirmar.";
+        return false;
+    }
+    const std::string categoriaDobrada = dobrarTexto(categoria);
+    std::string categoriaFinal;
+    if (categoriaDobrada.find("bater") != std::string::npos) {
+        categoriaFinal = "bateria";
+    } else if (categoriaDobrada.find("melod") != std::string::npos) {
+        categoriaFinal = "melodico";
+    } else {
+        erro = "Categoria desconhecida: " + categoria;
+        return false;
+    }
+    const bool bateria = categoriaFinal == "bateria";
+
+    // Confere os arquivos antes de criar qualquer pasta: só entra
+    // WAV que o aplicativo consegue ler de verdade.
+    struct ArquivoValido {
+        std::string origem;
+        std::string nomeArquivo;
+    };
+    std::vector<ArquivoValido> validos;
+    for (const std::string& caminho : arquivosWav) {
+        const std::string nomeArquivo = nomeArquivoDe(caminho);
+        if (extensaoMinuscula(nomeArquivo) != ".wav") {
+            avisos.push_back("pulei o arquivo " + nomeArquivo +
+                             ", porque não é WAV");
+            continue;
+        }
+        Amostra amostra;
+        std::string erroWav;
+        if (!lerWav(caminho, amostra, erroWav) || amostra.vazia()) {
+            avisos.push_back("pulei o arquivo " + nomeArquivo +
+                             ", porque não consegui ler o áudio dele");
+            continue;
+        }
+        validos.push_back({caminho, nomeArquivo});
+    }
+    if (validos.empty()) {
+        erro = "Nenhum arquivo WAV aproveitável foi escolhido. Escolha "
+               "arquivos WAV do seu pack e tente de novo.";
+        return false;
+    }
+
+    std::error_code erroFs;
+    fs::create_directories(caminhoUtf8(pastaInstrumentosLocais), erroFs);
+    if (erroFs) {
+        erro = "Não consegui criar a pasta instrumentos-locais ao lado "
+               "do aplicativo (" +
+               pastaInstrumentosLocais +
+               "). Confira se a pasta do aplicativo permite gravar.";
+        return false;
+    }
+    // Id único, sem sobrescrever instrumento local que já exista:
+    // local-arrochadeira, local-arrochadeira-2, ...
+    std::string base = slug(nomeLimpo);
+    if (base.empty()) base = "instrumento";
+    std::string id = "local-" + base;
+    fs::path pastaInstrumento = caminhoUtf8(pastaInstrumentosLocais) /
+                                caminhoUtf8(id);
+    for (int sufixo = 2; fs::exists(pastaInstrumento, erroFs); ++sufixo) {
+        id = "local-" + base + "-" + std::to_string(sufixo);
+        pastaInstrumento =
+            caminhoUtf8(pastaInstrumentosLocais) / caminhoUtf8(id);
+    }
+    const std::string subpasta = bateria ? "pecas" : "notas";
+    fs::create_directories(pastaInstrumento / caminhoUtf8(subpasta), erroFs);
+    if (erroFs) {
+        erro = "Não consegui criar a pasta do instrumento local em " +
+               pastaInstrumento.u8string() + ".";
+        return false;
+    }
+    auto desfazer = [&]() {
+        std::error_code ignorado;
+        fs::remove_all(pastaInstrumento, ignorado);
+    };
+
+    // Copia os WAVs (nome repetido de subpastas diferentes ganha
+    // sufixo -2, -3... em vez de sobrescrever).
+    struct Copiado {
+        std::string nomeArquivo; // nome original, pra anunciar
+        std::string arquivo;     // caminho no manifesto: notas/x.wav
+    };
+    std::vector<Copiado> copiados;
+    std::vector<std::string> destinosUsados;
+    for (const ArquivoValido& valido : validos) {
+        std::string destino = sanitizarNomeDestino(valido.nomeArquivo);
+        const std::string stem = semExtensao(destino);
+        for (int sufixo = 2;
+             std::find(destinosUsados.begin(), destinosUsados.end(),
+                       dobrarTexto(destino)) != destinosUsados.end();
+             ++sufixo) {
+            destino = stem + "-" + std::to_string(sufixo) + ".wav";
+        }
+        destinosUsados.push_back(dobrarTexto(destino));
+        const fs::path caminhoDestino =
+            pastaInstrumento / caminhoUtf8(subpasta) / caminhoUtf8(destino);
+        fs::copy_file(caminhoUtf8(valido.origem), caminhoDestino, erroFs);
+        if (erroFs) {
+            desfazer();
+            erro = "Não consegui copiar o arquivo " + valido.nomeArquivo +
+                   " pra pasta do instrumento local. Nada foi registrado.";
+            return false;
+        }
+        copiados.push_back({valido.nomeArquivo, subpasta + "/" + destino});
+    }
+
+    Json manifesto = Json::deObjeto();
+    manifesto.definir("id", Json::deTexto(id));
+    manifesto.definir("nome", Json::deTexto(nomeLimpo));
+    manifesto.definir("categoria", Json::deTexto(categoriaFinal));
+    manifesto.definir("tipo",
+                      Json::deTexto(bateria ? "local-bateria"
+                                            : "local-melodico"));
+    manifesto.definir("local", Json::deBool(true));
+    manifesto.definir("origem", Json::deTexto("meu computador"));
+
+    resultado.id = id;
+    resultado.nome = nomeLimpo;
+    resultado.categoria = categoriaFinal;
+    resultado.pasta = pastaInstrumento.u8string();
+    resultado.totalArquivos = static_cast<int>(copiados.size());
+
+    if (!bateria) {
+        manifesto.definir("sustenta", Json::deBool(false));
+        struct NotaLocal {
+            int midi;
+            std::string nomeArquivo;
+            std::string arquivo;
+            bool detectada;
+        };
+        std::vector<NotaLocal> notas;
+        for (const Copiado& copiado : copiados) {
+            int midiDetectado = 0;
+            const bool detectada =
+                detectarNotaNoNomeArquivo(copiado.nomeArquivo, midiDetectado);
+            notas.push_back({detectada ? midiDetectado : notaBaseMidi,
+                             copiado.nomeArquivo, copiado.arquivo, detectada});
+            if (detectada) ++resultado.notasDetectadas;
+        }
+        std::sort(notas.begin(), notas.end(),
+                  [](const NotaLocal& a, const NotaLocal& b) {
+                      if (a.midi != b.midi) return a.midi < b.midi;
+                      return a.nomeArquivo < b.nomeArquivo;
+                  });
+        Json lista = Json::deLista();
+        int midiAnterior = -1000000;
+        for (const NotaLocal& nota : notas) {
+            Json item = Json::deObjeto();
+            item.definir("midi", Json::deNumero(nota.midi));
+            item.definir("arquivo", Json::deTexto(nota.arquivo));
+            lista.lista.push_back(std::move(item));
+            resultado.detalhes.push_back(
+                nota.nomeArquivo + ": nota " + nomeNota(nota.midi) +
+                " (número MIDI " + std::to_string(nota.midi) + ")" +
+                (nota.detectada
+                     ? ", detectada do nome do arquivo"
+                     : ", sem nota no nome do arquivo, usando a nota base "
+                       "que você informou"));
+            if (nota.midi == midiAnterior) {
+                avisos.push_back(
+                    "mais de um arquivo na nota " + nomeNota(nota.midi) +
+                    " (número MIDI " + std::to_string(nota.midi) +
+                    "); o aplicativo usa o primeiro deles");
+            }
+            midiAnterior = nota.midi;
+        }
+        manifesto.definir("notas", std::move(lista));
+    } else {
+        std::sort(copiados.begin(), copiados.end(),
+                  [](const Copiado& a, const Copiado& b) {
+                      return dobrarTexto(a.nomeArquivo) <
+                             dobrarTexto(b.nomeArquivo);
+                  });
+        Json lista = Json::deLista();
+        std::vector<std::string> idsUsados;
+        for (const Copiado& copiado : copiados) {
+            std::string pecaId = slug(semExtensao(copiado.nomeArquivo));
+            if (pecaId.empty()) pecaId = "peca";
+            const std::string pecaBase = pecaId;
+            for (int sufixo = 2;
+                 std::find(idsUsados.begin(), idsUsados.end(), pecaId) !=
+                     idsUsados.end();
+                 ++sufixo) {
+                pecaId = pecaBase + "-" + std::to_string(sufixo);
+            }
+            idsUsados.push_back(pecaId);
+            const bool temNota = pecaComNotaPeloNome(copiado.nomeArquivo);
+            int midiDetectado = 0;
+            const bool detectada =
+                temNota && detectarNotaNoNomeArquivo(copiado.nomeArquivo,
+                                                     midiDetectado);
+            const int notaPadrao = detectada ? midiDetectado : notaBaseMidi;
+            Json item = Json::deObjeto();
+            item.definir("id", Json::deTexto(pecaId));
+            item.definir("nome",
+                         Json::deTexto(nomePecaDe(copiado.nomeArquivo)));
+            item.definir("arquivo", Json::deTexto(copiado.arquivo));
+            item.definir("temNota", Json::deBool(temNota));
+            item.definir("notaMidiPadrao", Json::deNumero(notaPadrao));
+            lista.lista.push_back(std::move(item));
+            if (temNota) {
+                ++resultado.pecasComNota;
+                resultado.detalhes.push_back(
+                    copiado.nomeArquivo +
+                    ": peça com nota, nota padrão " + nomeNota(notaPadrao) +
+                    " (número MIDI " + std::to_string(notaPadrao) + ")" +
+                    (detectada
+                         ? ", detectada do nome do arquivo"
+                         : ", usando a nota base que você informou"));
+            }
+        }
+        manifesto.definir("pecas", std::move(lista));
+    }
+
+    const fs::path caminhoManifesto =
+        pastaInstrumento / caminhoUtf8("instrumento.json");
+    resultado.caminhoManifesto = caminhoManifesto.u8string();
+    if (!escreverArquivoTexto(resultado.caminhoManifesto,
+                              serializarJson(manifesto))) {
+        desfazer();
+        erro = "Não consegui gravar o instrumento.json do instrumento "
+               "local. Nada foi registrado.";
+        return false;
+    }
     return true;
+}
+
+std::vector<std::string> instrumentosLocaisAusentes(
+    const Projeto& projeto, const Catalogo& catalogo) {
+    std::vector<std::string> ausentes;
+    for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
+        if (instrumento.instrumentoId.rfind("local-", 0) != 0) continue;
+        if (catalogo.porId(instrumento.instrumentoId)) continue;
+        const std::string nome = instrumento.nome.empty()
+                                     ? instrumento.instrumentoId
+                                     : instrumento.nome;
+        if (std::find(ausentes.begin(), ausentes.end(), nome) ==
+            ausentes.end()) {
+            ausentes.push_back(nome);
+        }
+    }
+    return ausentes;
+}
+
+// ==================================================================
+// Deslizador numérico sem limite: faixa dinâmica
+// ==================================================================
+bool expandirFaixaDeslizante(FaixaDeslizante& faixa, int valor, int margem,
+                             int passoExpansao) {
+    if (faixa.minimo > faixa.maximo) std::swap(faixa.minimo, faixa.maximo);
+    const long long margemSegura = std::max(0, margem);
+    const long long passoSeguro = std::max(1, passoExpansao);
+    bool mudou = false;
+    // Ponta de cima foge antes de o valor encostar nela; valor
+    // digitado além da faixa empurra a ponta até valor+margem.
+    if (static_cast<long long>(valor) >
+        static_cast<long long>(faixa.maximo) - margemSegura) {
+        const long long novoMaximo = std::min<long long>(
+            2147483647LL,
+            std::max(static_cast<long long>(faixa.maximo) + passoSeguro,
+                     static_cast<long long>(valor) + margemSegura));
+        if (novoMaximo != faixa.maximo) {
+            faixa.maximo = static_cast<int>(novoMaximo);
+            mudou = true;
+        }
+    }
+    if (static_cast<long long>(valor) <
+        static_cast<long long>(faixa.minimo) + margemSegura) {
+        const long long novoMinimo = std::max<long long>(
+            -2147483648LL,
+            std::min(static_cast<long long>(faixa.minimo) - passoSeguro,
+                     static_cast<long long>(valor) - margemSegura));
+        if (novoMinimo != faixa.minimo) {
+            faixa.minimo = static_cast<int>(novoMinimo);
+            mudou = true;
+        }
+    }
+    return mudou;
+}
+
+FaixaDeslizante faixaDeslizanteParaValor(int minimoReferencia,
+                                        int maximoReferencia, int valor,
+                                        int margem, int passoExpansao) {
+    FaixaDeslizante faixa{minimoReferencia, maximoReferencia};
+    expandirFaixaDeslizante(faixa, valor, margem, passoExpansao);
+    return faixa;
 }
 
 // ==================================================================
@@ -682,7 +1522,6 @@ bool carregarCatalogo(const std::string& pastaInstrumentos, Catalogo& saida,
 bool instrumentoAudivel(const Projeto& projeto, std::size_t indice);
 
 std::vector<int> iniciosDoEvento(const Evento& evento) {
-    if (evento.tocarSoUmaVez) return {evento.inicioMs};
     std::vector<int> inicios;
     const int repeticoes = std::max(1, evento.repeticoes);
     const int total = std::min(repeticoes, kMaxEventosExpandidos + 1);
@@ -697,6 +1536,41 @@ std::vector<int> iniciosDoEvento(const Evento& evento) {
 
 namespace {
 
+// Fim bruto de um instrumento, sem teto e sem enrolar no ciclo: o
+// maior fim entre os eventos finitos dele (começo + (repetições-1)
+// × intervalo + duração, duração pelo valor absoluto). Evento com
+// repetições zero/negativa (sem parar) não tem fim próprio: ele
+// preenche o ciclo que os outros definem.
+struct FimBrutoInstrumento {
+    long long fim = 0;
+    bool temFinito = false;
+    bool temSemParar = false;
+};
+
+FimBrutoInstrumento fimBrutoInstrumento(const InstrumentoProjeto& instrumento) {
+    FimBrutoInstrumento resultado;
+    for (const Evento& evento : instrumento.eventos) {
+        if (evento.repeticoes <= 0) {
+            resultado.temSemParar = true;
+            continue;
+        }
+        resultado.temFinito = true;
+        const long long duracao =
+            std::llabs(static_cast<long long>(evento.duracaoMs));
+        const long long ultimoInicio =
+            static_cast<long long>(evento.inicioMs) +
+            static_cast<long long>(evento.repeticoes - 1) *
+                evento.intervaloMs;
+        const long long maiorInicio =
+            std::max(static_cast<long long>(evento.inicioMs), ultimoInicio);
+        // Começo negativo enrola pro fim: ele sozinho define um
+        // ciclo do tamanho da própria duração.
+        resultado.fim =
+            std::max(resultado.fim, std::max(maiorInicio + duracao, duracao));
+    }
+    return resultado;
+}
+
 // Duração do ciclo sem o teto interno. Evento com repetições
 // zero/negativa (sem parar) não define o ciclo; se nenhum evento
 // finito definir, o ciclo padrão é 8000 ms.
@@ -705,26 +1579,10 @@ long long duracaoCicloBrutaMs(const Projeto& projeto) {
     bool temFinito = false;
     bool temSemParar = false;
     for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
-        for (const Evento& evento : instrumento.eventos) {
-            const long long duracao = std::llabs(
-                static_cast<long long>(evento.duracaoMs));
-            if (evento.repeticoes <= 0 && !evento.tocarSoUmaVez) {
-                temSemParar = true;
-                continue;
-            }
-            temFinito = true;
-            long long maiorInicio = evento.inicioMs;
-            const long long ultimoInicio =
-                evento.tocarSoUmaVez
-                    ? evento.inicioMs
-                    : static_cast<long long>(evento.inicioMs) +
-                          static_cast<long long>(evento.repeticoes - 1) *
-                              evento.intervaloMs;
-            maiorInicio = std::max(maiorInicio, ultimoInicio);
-            // Começo negativo enrola pro fim: ele sozinho define um
-            // ciclo do tamanho da própria duração.
-            fim = std::max(fim, std::max(maiorInicio + duracao, duracao));
-        }
+        const FimBrutoInstrumento bruto = fimBrutoInstrumento(instrumento);
+        fim = std::max(fim, bruto.fim);
+        temFinito = temFinito || bruto.temFinito;
+        temSemParar = temSemParar || bruto.temSemParar;
     }
     if (!temFinito && temSemParar) return 8000;
     return fim;
@@ -744,14 +1602,139 @@ int duracaoProjetoMs(const Projeto& projeto) {
     return static_cast<int>(std::min<long long>(bruta, kMaxCicloMs));
 }
 
+bool duracaoEhCicloPadrao(const Projeto& projeto) {
+    bool temFinito = false;
+    bool temSemParar = false;
+    for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
+        for (const Evento& evento : instrumento.eventos) {
+            if (evento.repeticoes <= 0) {
+                temSemParar = true;
+            } else {
+                temFinito = true;
+            }
+        }
+    }
+    return temSemParar && !temFinito;
+}
+
+bool duracaoAtingiuTeto(const Projeto& projeto) {
+    return duracaoCicloBrutaMs(projeto) > kMaxCicloMs;
+}
+
+std::string formatarSegundosMs(long long milissegundos) {
+    // Magnitude em unsigned pra não transbordar no menor long long.
+    const unsigned long long magnitude =
+        milissegundos < 0
+            ? 0ULL - static_cast<unsigned long long>(milissegundos)
+            : static_cast<unsigned long long>(milissegundos);
+    std::string texto = milissegundos < 0 ? "-" : "";
+    texto += std::to_string(magnitude / 1000);
+    unsigned long long resto = magnitude % 1000;
+    if (resto == 0) return texto;
+    // Três casas exatas (o resto em ms), sem zero inútil no fim:
+    // 700 -> "7", 750 -> "75", 705 -> "705", 70 -> "07", 7 -> "007".
+    char fracao[4] = {static_cast<char>('0' + resto / 100),
+                      static_cast<char>('0' + (resto / 10) % 10),
+                      static_cast<char>('0' + resto % 10), '\0'};
+    std::string casas(fracao);
+    while (!casas.empty() && casas.back() == '0') casas.pop_back();
+    texto += ",";
+    texto += casas;
+    return texto;
+}
+
+std::string fraseTerminaEmMs(long long milissegundos) {
+    return "termina em " + formatarSegundosMs(milissegundos) +
+           (milissegundos == 1000 ? " segundo" : " segundos") +
+           ", que é igual a " + std::to_string(milissegundos) +
+           (milissegundos == 1 ? " milissegundo" : " milissegundos");
+}
+
+int fimInstrumentoMs(const Projeto& projeto, std::size_t indice) {
+    if (indice >= projeto.instrumentos.size()) return 0;
+    const InstrumentoProjeto& instrumento = projeto.instrumentos[indice];
+    if (instrumento.eventos.empty()) return 0;
+    const int cicloMs = duracaoProjetoMs(projeto);
+    if (cicloMs <= 0) return 0;
+    const FimBrutoInstrumento bruto = fimBrutoInstrumento(instrumento);
+    if (bruto.temSemParar) {
+        // Repetição sem parar preenche o ciclo inteiro: termina
+        // junto com o projeto (ciclo padrão de 8000 ms quando
+        // nenhum evento finito define o tamanho).
+        return cicloMs;
+    }
+    // Fim onde o som realmente termina dentro do ciclo: cada
+    // repetição na posição enrolada (começo negativo e intervalo
+    // negativo enrolam), mais a duração, sem passar do fim do
+    // ciclo. No caso comum isto é o maior fim bruto do instrumento;
+    // o fim bruto limitado ao ciclo entra como piso pra duração
+    // zero começando no fim do ciclo não enrolar pra 0, e pra valor
+    // absurdo no teto mostrar o fim do ciclo real, igual à linha
+    // da duração total.
+    long long fim = std::min<long long>(bruto.fim, cicloMs);
+    for (const Evento& evento : instrumento.eventos) {
+        const long long duracao =
+            std::llabs(static_cast<long long>(evento.duracaoMs));
+        if (duracao >= cicloMs) return cicloMs;
+        for (const int inicio : iniciosNoCiclo(evento, cicloMs)) {
+            fim = std::max(fim, static_cast<long long>(inicio) + duracao);
+            if (fim >= cicloMs) return cicloMs;
+        }
+    }
+    return static_cast<int>(std::min<long long>(fim, cicloMs));
+}
+
+std::string fraseFimInstrumento(const Projeto& projeto, std::size_t indice) {
+    std::string frase =
+        fraseTerminaEmMs(fimInstrumentoMs(projeto, indice)) + ".";
+    if (indice >= projeto.instrumentos.size() ||
+        projeto.instrumentos[indice].eventos.empty()) {
+        frase += " Ainda não tem nota ou batida neste instrumento.";
+        return frase;
+    }
+    const FimBrutoInstrumento bruto =
+        fimBrutoInstrumento(projeto.instrumentos[indice]);
+    if (bruto.temSemParar) {
+        frase += " Tem repetição sem parar, então preenche o ciclo "
+                 "inteiro e termina junto com o projeto.";
+    }
+    if (bruto.fim > kMaxCicloMs) {
+        frase += " Um valor muito grande bateu no teto interno de "
+                 "segurança; o fim mostrado é o do ciclo real.";
+    }
+    return frase;
+}
+
+std::string fraseDuracaoTotalProjeto(const Projeto& projeto) {
+    std::string frase = "Duração total do projeto: " +
+                        fraseTerminaEmMs(duracaoProjetoMs(projeto)) + ".";
+    if (duracaoEhCicloPadrao(projeto)) {
+        frase += " É o ciclo padrão, porque há repetição sem parar e "
+                 "nenhum outro som define o tamanho.";
+    }
+    if (duracaoAtingiuTeto(projeto)) {
+        frase += " Um valor muito grande bateu no teto interno de "
+                 "segurança; o ciclo real é esse número.";
+    }
+    return frase;
+}
+
+std::string textoLinhaDuracaoProjeto(const Projeto& projeto) {
+    if (duracaoProjetoMs(projeto) == 0) {
+        return fraseDuracaoTotalProjeto(projeto) +
+               " Projeto vazio: o tamanho do beat é definido pelo "
+               "último som que termina. Adicione um instrumento e uma "
+               "nota ou batida.";
+    }
+    return fraseDuracaoTotalProjeto(projeto) +
+           " É o tamanho do ciclo que repete no Tocar continuamente, "
+           "definido pelo último som que termina (começo, repetições, "
+           "intervalo e duração de cada nota ou batida).";
+}
+
 std::vector<int> iniciosNoCiclo(const Evento& evento, int cicloMs) {
     std::vector<int> posicoes;
     if (cicloMs <= 0) return posicoes;
-    if (evento.tocarSoUmaVez) {
-        // Uma única vez no começo definido, ignorando repetições e
-        // intervalo (os valores ficam preservados no projeto).
-        return {enrolarNoCiclo(evento.inicioMs, cicloMs)};
-    }
     if (evento.repeticoes > 0) {
         const int total =
             std::min(evento.repeticoes, kMaxEventosExpandidos + 1);
@@ -816,12 +1799,152 @@ double fatorPitch(int midiAmostrado, int midiAlvo) {
 
 std::string nomeNota(int midi) {
     static const char* nomes[12] = {
-        "Dó", "Dó sustenido", "Ré", "Ré sustenido", "Mi", "Fá",
-        "Fá sustenido", "Sol", "Sol sustenido", "Lá", "Lá sustenido", "Si",
+        "dó", "dó sustenido", "ré", "ré sustenido", "mi", "fá",
+        "fá sustenido", "sol", "sol sustenido", "lá", "lá sustenido", "si",
     };
     const int classe = ((midi % 12) + 12) % 12;
     const int oitava = (midi - classe) / 12 - 1;
     return std::string(nomes[classe]) + " " + std::to_string(oitava);
+}
+
+bool analisarNotaDigitada(const std::string& texto, int& midi) {
+    // Dobra acento e caixa: "DÓ Sustenido 4", "do sustenido 4" e
+    // "dó sustenido 4" são a mesma nota. Hífen e sublinhado viram
+    // espaço ("sol-sustenido2" também vale).
+    std::string dobrado = dobrarTexto(aparar(texto));
+    for (std::size_t i = 0; i < dobrado.size(); ++i) {
+        // Hífen/sublinhado depois de letra é separador
+        // ("sol-sustenido2"); no começo ou depois de espaço é o
+        // sinal do número ("-5", "dó -1") e fica.
+        if ((dobrado[i] == '-' || dobrado[i] == '_') && i > 0 &&
+            dobrado[i - 1] >= 'a' && dobrado[i - 1] <= 'z') {
+            dobrado[i] = ' ';
+        }
+    }
+    dobrado = aparar(dobrado);
+    if (dobrado.empty()) return false;
+
+    auto lerInteiroFinal = [](const std::string& trecho, std::size_t& pos,
+                              long long& valor) -> bool {
+        // Inteiro com sinal opcional a partir de pos; consome tudo.
+        std::size_t p = pos;
+        bool negativo = false;
+        if (p < trecho.size() && (trecho[p] == '+' || trecho[p] == '-')) {
+            negativo = trecho[p] == '-';
+            ++p;
+        }
+        if (p >= trecho.size() || trecho[p] < '0' || trecho[p] > '9') {
+            return false;
+        }
+        long long lido = 0;
+        while (p < trecho.size() && trecho[p] >= '0' && trecho[p] <= '9') {
+            lido = lido * 10 + (trecho[p] - '0');
+            if (lido > 1000000) return false; // oitava/MIDI absurdo
+            ++p;
+        }
+        if (p != trecho.size()) return false;
+        valor = negativo ? -lido : lido;
+        pos = p;
+        return true;
+    };
+
+    // Número MIDI puro.
+    {
+        std::size_t pos = 0;
+        long long valor = 0;
+        if (lerInteiroFinal(dobrado, pos, valor)) {
+            midi = static_cast<int>(valor);
+            return true;
+        }
+    }
+
+    // Nome da nota: português ou letra inglesa, acidente opcional
+    // (sustenido/bemol/# /b) e a oitava no fim.
+    const struct {
+        const char* nome;
+        int semitom;
+    } nomes[] = {{"sol", 7}, {"do", 0}, {"re", 2}, {"mi", 4},
+                 {"fa", 5},  {"la", 9}, {"si", 11}, {"c", 0},
+                 {"d", 2},   {"e", 4},  {"f", 5},  {"g", 7},
+                 {"a", 9},   {"b", 11}};
+    for (const auto& candidato : nomes) {
+        const std::size_t tamanho = std::strlen(candidato.nome);
+        if (dobrado.compare(0, tamanho, candidato.nome) != 0) continue;
+        std::size_t pos = tamanho;
+        // Depois do nome tem que vir acidente, espaço ou a oitava:
+        // "dorme 4" não é dó. Exceção: o "b" de bemol colado
+        // ("db4", "réb4"), quando depois dele vem a oitava.
+        if (pos < dobrado.size() && dobrado[pos] >= 'a' &&
+            dobrado[pos] <= 'z' &&
+            !(dobrado[pos] == 'b' && pos + 1 < dobrado.size() &&
+              ((dobrado[pos + 1] >= '0' && dobrado[pos + 1] <= '9') ||
+               dobrado[pos + 1] == ' '))) {
+            continue;
+        }
+        while (pos < dobrado.size() && dobrado[pos] == ' ') ++pos;
+        int acidente = 0;
+        const struct {
+            const char* palavra;
+            int valor;
+        } acidentes[] = {{"sustenido", 1}, {"bemol", -1}};
+        bool achouPalavra = false;
+        for (const auto& acidentePalavra : acidentes) {
+            const std::size_t tam = std::strlen(acidentePalavra.palavra);
+            if (dobrado.compare(pos, tam, acidentePalavra.palavra) == 0) {
+                acidente = acidentePalavra.valor;
+                pos += tam;
+                achouPalavra = true;
+                break;
+            }
+        }
+        if (!achouPalavra && pos < dobrado.size() && dobrado[pos] == '#') {
+            acidente = 1;
+            ++pos;
+        } else if (!achouPalavra && pos < dobrado.size() &&
+                   dobrado[pos] == 'b' && pos + 1 < dobrado.size() &&
+                   ((dobrado[pos + 1] >= '0' && dobrado[pos + 1] <= '9') ||
+                    dobrado[pos + 1] == ' ' || dobrado[pos + 1] == '-')) {
+            // "db4"/"ré b 4": bemol. O "b" solto sem oitava depois
+            // não entra aqui e a leitura falha no fim.
+            acidente = -1;
+            ++pos;
+        }
+        while (pos < dobrado.size() && dobrado[pos] == ' ') ++pos;
+        long long oitava = 0;
+        if (!lerInteiroFinal(dobrado, pos, oitava)) continue;
+        midi = static_cast<int>((oitava + 1) * 12 + candidato.semitom +
+                                acidente);
+        return true;
+    }
+    return false;
+}
+
+FaixaDeslizante extensaoNotas(const InstrumentoDef& def) {
+    if (def.notas.empty()) return {36, 84}; // dó 2 até dó 6
+    int minimo = def.notas[0].midi;
+    int maximo = def.notas[0].midi;
+    for (const NotaAmostrada& nota : def.notas) {
+        minimo = std::min(minimo, nota.midi);
+        maximo = std::max(maximo, nota.midi);
+    }
+    if (minimo == maximo) {
+        // Uma nota amostrada só: duas oitavas pra cada lado por
+        // pitch-shift, senão o deslizador não anda.
+        return {minimo - 24, maximo + 24};
+    }
+    return {minimo, maximo};
+}
+
+FaixaDeslizante extensaoNotaPeca(const Peca& peca) {
+    if (peca.temExtensaoNota) {
+        return {std::min({peca.notaMinima, peca.notaMaxima, peca.midiBase}),
+                std::max({peca.notaMinima, peca.notaMaxima, peca.midiBase})};
+    }
+    return {peca.midiBase - 24, peca.midiBase + 24};
+}
+
+int notaInicialNaExtensao(const FaixaDeslizante& extensao, int preferida) {
+    return std::max(extensao.minimo, std::min(extensao.maximo, preferida));
 }
 
 // ==================================================================
@@ -961,15 +2084,72 @@ Amostra sintetizarPeca(const std::string& pecaId, int midi, int duracaoMs) {
 }
 
 // ==================================================================
-// Renderização
+// Preparação preguiçosa do projeto + renderização
 // ==================================================================
 namespace {
 
-// Escolhe a fonte sonora de um evento: sample do catálogo quando
-// existe; senão, síntese de reserva. Devolve também a nota em que a
+bool instrumentoVaiSoar(const Projeto& projeto, std::size_t indice,
+                        bool exportacaoInteira) {
+    const InstrumentoProjeto& instrumento = projeto.instrumentos[indice];
+    if (instrumento.eventos.empty()) return false;
+    return exportacaoInteira || instrumentoAudivel(projeto, indice);
+}
+
+std::vector<std::string> idsDoProjeto(const Projeto& projeto) {
+    std::vector<std::string> ids;
+    for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
+        if (std::find(ids.begin(), ids.end(), instrumento.instrumentoId) ==
+            ids.end()) {
+            ids.push_back(instrumento.instrumentoId);
+        }
+    }
+    return ids;
+}
+
+} // namespace
+
+std::vector<std::string> instrumentosDoProjetoNaoCarregados(
+    const Catalogo& catalogo, const Projeto& projeto,
+    bool exportacaoInteira) {
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < projeto.instrumentos.size(); ++i) {
+        if (!instrumentoVaiSoar(projeto, i, exportacaoInteira)) continue;
+        const std::string& id = projeto.instrumentos[i].instrumentoId;
+        const InstrumentoDef* def = catalogo.porId(id);
+        if (!def || def->samplesTentados) continue;
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) {
+            ids.push_back(id);
+        }
+    }
+    return ids;
+}
+
+std::vector<std::string> prepararInstrumentosDoProjeto(
+    const Catalogo& catalogo, const Projeto& projeto,
+    bool exportacaoInteira) {
+    // Todos os instrumentos do projeto ficam protegidos do descarte
+    // durante reprodução/exportação, mesmo os fora da seleção: eles
+    // podem voltar a soar no próximo ciclo sem reler o disco.
+    const std::vector<std::string> protegidos = idsDoProjeto(projeto);
+    std::vector<std::string> avisos;
+    for (std::size_t i = 0; i < projeto.instrumentos.size(); ++i) {
+        if (!instrumentoVaiSoar(projeto, i, exportacaoInteira)) continue;
+        const ResultadoCargaInstrumento carga = garantirInstrumentoCarregado(
+            catalogo, projeto.instrumentos[i].instrumentoId, protegidos);
+        avisos.insert(avisos.end(), carga.avisos.begin(), carga.avisos.end());
+    }
+    return avisos;
+}
+
+namespace {
+
+// Escolhe a fonte sonora de um evento: sample do cache quando
+// existe (sem copiar: aponta pra amostra em RAM); senão, síntese de
+// reserva guardada na própria fonte. Devolve também a nota em que a
 // fonte foi gravada/gerada e os pontos de loop (em quadros da fonte).
 struct FonteEvento {
-    Amostra amostra;
+    const Amostra* amostra = nullptr;
+    Amostra reserva;
     int midiFonte = 60;
     bool sustenta = false;
     std::size_t loopInicio = 0;
@@ -983,14 +2163,15 @@ FonteEvento fonteDoEvento(const InstrumentoProjeto& instrumento,
     if (instrumento.categoria == "bateria") {
         const Peca* peca = def ? def->pecaPorId(evento.pecaId) : nullptr;
         if (peca && peca->carregada && !peca->amostra.vazia()) {
-            fonte.amostra = peca->amostra;
+            fonte.amostra = &peca->amostra;
             fonte.midiFonte = peca->temNota ? peca->midiBase : evento.midi;
             return fonte;
         }
         const int midi = peca && peca->temNota ? evento.midi : 36;
-        fonte.amostra = sintetizarPeca(
+        fonte.reserva = sintetizarPeca(
             evento.pecaId, midi,
             std::min(60000, std::abs(evento.duracaoMs)));
+        fonte.amostra = &fonte.reserva;
         fonte.midiFonte = midi;
         return fonte;
     }
@@ -1007,7 +2188,7 @@ FonteEvento fonteDoEvento(const InstrumentoProjeto& instrumento,
             }
         }
         if (melhor) {
-            fonte.amostra = melhor->amostra;
+            fonte.amostra = &melhor->amostra;
             fonte.midiFonte = melhor->midi;
             fonte.sustenta = def->sustenta;
             if (def->sustenta && def->loopFimMs > def->loopInicioMs &&
@@ -1026,9 +2207,10 @@ FonteEvento fonteDoEvento(const InstrumentoProjeto& instrumento,
     }
     const std::string tipo = def ? def->tipo : instrumento.instrumentoId;
     const bool sustenta = def ? def->sustenta : false;
-    fonte.amostra = sintetizarMelodico(
+    fonte.reserva = sintetizarMelodico(
         tipo, evento.midi, std::min(60000, std::abs(evento.duracaoMs)),
         sustenta);
+    fonte.amostra = &fonte.reserva;
     fonte.midiFonte = evento.midi;
     fonte.sustenta = sustenta;
     return fonte;
@@ -1040,17 +2222,22 @@ void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
                  const Catalogo& catalogo, int& orcamentoEventos) {
     if (orcamentoEventos <= 0 || quadrosCiclo == 0) return;
     const FonteEvento fonte = fonteDoEvento(instrumento, evento, catalogo);
-    if (fonte.amostra.vazia()) return;
+    // Reserva sintetizada mora dentro da fonte (que foi movida no
+    // retorno): quem manda é ela quando existe; senão, o ponteiro
+    // pro sample em cache.
+    const Amostra& amostraFonte =
+        fonte.reserva.vazia() ? *fonte.amostra : fonte.reserva;
+    if (amostraFonte.vazia()) return;
     // Volume negativo inverte a fase; acima de 100 também vale. A
     // normalização no fim segura o pico sem mudar o valor digitado.
     const double ganho = (instrumento.volume / 100.0) *
                          (instrumento.categoria == "bateria" ? 0.85 : 0.7);
     if (ganho == 0.0) return;
     const double passo = fatorPitch(fonte.midiFonte, evento.midi) *
-                         static_cast<double>(fonte.amostra.taxa) / kSampleRate;
+                         static_cast<double>(amostraFonte.taxa) / kSampleRate;
     if (!std::isfinite(passo) || passo <= 0.0) return;
-    const std::size_t quadrosFonte = fonte.amostra.quadros();
-    const int canaisFonte = fonte.amostra.canais;
+    const std::size_t quadrosFonte = amostraFonte.quadros();
+    const int canaisFonte = amostraFonte.canais;
     // Duração negativa toca ao contrário pela duração absoluta.
     const bool reverso = evento.duracaoMs < 0;
     const long long duracaoAbsMs =
@@ -1116,9 +2303,9 @@ void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
             const std::size_t destino = destinoQuadro * 2;
             for (int canal = 0; canal < 2; ++canal) {
                 const int canalFonte = canaisFonte == 1 ? 0 : canal;
-                const float a = fonte.amostra.dados[indice * canaisFonte +
+                const float a = amostraFonte.dados[indice * canaisFonte +
                                                     canalFonte];
-                const float b = fonte.amostra.dados[proximo * canaisFonte +
+                const float b = amostraFonte.dados[proximo * canaisFonte +
                                                     canalFonte];
                 const double valor = a + (b - a) * fracao;
                 mixagem[destino + canal] +=
@@ -1132,7 +2319,16 @@ void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
 } // namespace
 
 std::vector<float> renderizar(const Projeto& projeto, const Catalogo& catalogo,
-                              bool exportacaoInteira) {
+                              bool exportacaoInteira,
+                              std::vector<std::string>* avisosCarga) {
+    // Preguiçoso, mas antes de renderizar: tocar/contínuo/exportar
+    // com instrumento ainda não lido carrega agora, sem buraco no
+    // áudio; já em cache, não relê disco (ciclo do contínuo).
+    const std::vector<std::string> avisos =
+        prepararInstrumentosDoProjeto(catalogo, projeto, exportacaoInteira);
+    if (avisosCarga) {
+        avisosCarga->insert(avisosCarga->end(), avisos.begin(), avisos.end());
+    }
     const int cicloMs = duracaoProjetoMs(projeto);
     const std::size_t quadrosCiclo = static_cast<std::size_t>(
         cicloMs * kSampleRate / 1000);
@@ -1266,7 +2462,6 @@ Json projetoParaJson(const Projeto& projeto) {
             ev.definir("duracaoMs", Json::deNumero(evento.duracaoMs));
             ev.definir("repeticoes", Json::deNumero(evento.repeticoes));
             ev.definir("intervaloMs", Json::deNumero(evento.intervaloMs));
-            ev.definir("tocarSoUmaVez", Json::deBool(evento.tocarSoUmaVez));
             eventos.lista.push_back(std::move(ev));
         }
         item.definir("eventos", std::move(eventos));
@@ -1309,8 +2504,14 @@ bool projetoDeJson(const Json& json, Projeto& saida, std::string& erro) {
                     evento.duracaoMs = ev.inteiroDe("duracaoMs", 500);
                     evento.repeticoes = ev.inteiroDe("repeticoes", 1);
                     evento.intervaloMs = ev.inteiroDe("intervaloMs", 0);
-                    evento.tocarSoUmaVez =
-                        ev.boolDe("tocarSoUmaVez", false);
+                    // Compatibilidade de leitura (JSON antigo): o
+                    // campo "tocarSoUmaVez" não existe mais no modelo
+                    // nem é salvo; se um projeto antigo o trazia
+                    // marcado, as repetições efetivas viram 1 ao
+                    // carregar. Desmarcado ou ausente: ignorado.
+                    if (ev.boolDe("tocarSoUmaVez", false)) {
+                        evento.repeticoes = 1;
+                    }
                     instrumento.eventos.push_back(evento);
                 }
             }

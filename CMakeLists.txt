@@ -47,6 +47,8 @@ if(CRIAR_MUSICA_BUILD_APP)
         comctl32
         comdlg32
         shell32
+        ole32
+        uuid
         winmm
     )
     target_compile_definitions(CriarMusicaBeat PRIVATE

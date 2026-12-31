@@ -8,13 +8,16 @@
 #include <commdlg.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <shobjidl.h> // IFileOpenDialog: escolher a pasta do pack
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -95,6 +98,12 @@ std::wstring localizarInstrumentos() {
     return candidatas[0];
 }
 
+// Instrumentos do computador do João (pack próprio importado):
+// sempre ao lado do executável, fora do repositório e do zip.
+std::wstring pastaInstrumentosLocais() {
+    return pastaDoExe() + L"\\instrumentos-locais";
+}
+
 // ------------------------------------------------------------------
 // Reprodução com waveOut (buffer renderizado inteiro). No modo
 // contínuo são dois buffers enfileirados: enquanto um toca, o outro
@@ -119,6 +128,11 @@ struct Reproducao {
 struct App {
     HWND window = nullptr;
     HWND statusLabel = nullptr;
+    HWND duracaoLabel = nullptr;
+    // Linha do fim de cada instrumento, na ordem do projeto, pra
+    // atualizar junto com a linha da duração total a cada alteração
+    // sem reconstruir a interface.
+    std::vector<HWND> fimInstrumentoLabels;
     HFONT font = nullptr;
 
     Catalogo catalogo;
@@ -132,6 +146,18 @@ struct App {
     std::string instrumentoAdicionarId;
     int formatoExportacao = 0; // 0 = MP3, 1 = WAV
 
+    // Painel "Adicionar instrumento do meu computador".
+    bool painelLocalAberto = false;
+    int categoriaLocal = 0; // 0 = melódico, 1 = bateria (kit)
+    std::wstring nomeLocal;
+    int notaBaseLocal = 60; // dó 4; na bateria vira 36 ao trocar
+    std::vector<std::wstring> arquivosLocais; // WAVs escolhidos
+
+    // Última duração total anunciada no status, pra anunciar de novo
+    // só quando ela realmente mudar (sem tagarelar a cada tecla).
+    int duracaoAnunciada = 0;
+    bool duracaoAnunciadaValida = false;
+
     bool construindo = false;
     bool sincronizando = false;
     int scrollPos = 0;
@@ -144,6 +170,24 @@ struct App {
     // próximo ciclo do contínuo pra entrar.
     std::vector<float> mixagemPendente;
     bool mixagemPendentePronta = false;
+
+    // Carregamento preguiçoso: na abertura só os manifestos entram
+    // (catálogo grande, abertura rápida). O WAV de um instrumento
+    // carrega ao usar — adicionar ao projeto e prévia carregam numa
+    // thread só, sem travar a interface, com "Carregando
+    // instrumento..." no status (voz do NVDA) e "pronto" no fim.
+    // Tocar/exportar esperam a carga antes de renderizar, sem
+    // buraco; o contínuo adia o começo/re-render até ficar pronto.
+    std::thread threadCarga;
+    bool cargaEmAndamento = false;
+    std::string cargaInstrumentoId;
+    std::wstring cargaInstrumentoNome;
+    std::vector<std::string> cargaAvisos; // lido só depois do join
+    std::wstring statusAposCarga;
+    bool previaPendente = false;
+    int previaPendenteInstrumento = -1;
+    int previaPendenteEvento = -1;
+    bool continuoAguardandoCarga = false;
 };
 
 App g_app;
@@ -243,8 +287,12 @@ bool iniciarReproducao(Reproducao& reproducao,
 // alinhados. MP3 pelo lame.exe ao lado do exe; WAV direto.
 // ------------------------------------------------------------------
 bool exportarArquivo(const Projeto& projeto, const Catalogo& catalogo,
-                     const std::wstring& caminho, std::wstring& erro) {
-    const std::vector<float> mixagem = renderizar(projeto, catalogo, true);
+                     const std::wstring& caminho, std::wstring& erro,
+                     std::vector<std::string>* avisosCarga = nullptr) {
+    // Renderizar carrega preguiçosamente o que falta antes, sem
+    // buraco na exportação; em cache, não relê disco.
+    const std::vector<float> mixagem =
+        renderizar(projeto, catalogo, true, avisosCarga);
     const bool mp3 = terminaCom(caminho, L".mp3");
     if (!mp3) {
         std::string erroWav;
@@ -314,7 +362,9 @@ struct OpcaoInstrumento {
 std::vector<OpcaoInstrumento> opcoesInstrumento(const std::string& categoria) {
     std::vector<OpcaoInstrumento> opcoes;
     for (const InstrumentoDef* def : g_app.catalogo.daCategoria(categoria)) {
-        opcoes.push_back({def->id, def->nome});
+        // Local aparece com "(meu computador)" no nome, igual aos de
+        // fábrica na mesma caixa de combinação.
+        opcoes.push_back({def->id, nomeExibicaoInstrumento(*def)});
     }
     if (!opcoes.empty()) return opcoes;
     if (categoria == "bateria") {
@@ -333,13 +383,14 @@ std::string nomeDoInstrumento(const std::string& id,
         if (opcao.id == id) return opcao.nome;
     }
     const InstrumentoDef* def = g_app.catalogo.porId(id);
-    return def ? def->nome : id;
+    return def ? nomeExibicaoInstrumento(*def) : id;
 }
 
 struct PecaUi {
     std::string id;
     std::string nome;
     bool temNota = false;
+    int midiBase = 36; // notaMidiPadrao do manifesto
 };
 
 std::vector<PecaUi> pecasDoInstrumento(const InstrumentoProjeto& instrumento) {
@@ -347,16 +398,35 @@ std::vector<PecaUi> pecasDoInstrumento(const InstrumentoProjeto& instrumento) {
     const InstrumentoDef* def = g_app.catalogo.porId(instrumento.instrumentoId);
     if (def && !def->pecas.empty()) {
         for (const Peca& peca : def->pecas) {
-            pecas.push_back({peca.id, peca.nome, peca.temNota});
+            pecas.push_back({peca.id, peca.nome, peca.temNota, peca.midiBase});
         }
         return pecas;
     }
-    return {{"bumbo", "Bumbo", false},
-            {"caixa", "Caixa", false},
-            {"hihat-fechado", "Hi-hat fechado", false},
-            {"hihat-aberto", "Hi-hat aberto", false},
-            {"808", "808", true},
-            {"timbal", "Timbal", true}};
+    if (!def && !instrumento.eventos.empty()) {
+        // Instrumento do computador ausente nesta máquina: as peças
+        // vêm das próprias batidas do projeto, pra caixa de
+        // combinação não trocar a peça salva pela primeira da lista.
+        for (const Evento& evento : instrumento.eventos) {
+            if (evento.pecaId.empty()) continue;
+            bool jaTem = false;
+            for (const PecaUi& peca : pecas) {
+                if (peca.id == evento.pecaId) jaTem = true;
+            }
+            if (jaTem) continue;
+            const bool temNota =
+                evento.pecaId.find("timbal") != std::string::npos ||
+                evento.pecaId.find("808") != std::string::npos;
+            pecas.push_back(
+                {evento.pecaId, evento.pecaId, temNota, evento.midi});
+        }
+        if (!pecas.empty()) return pecas;
+    }
+    return {{"bumbo", "Bumbo", false, 36},
+            {"caixa", "Caixa", false, 36},
+            {"hihat-fechado", "Hi-hat fechado", false, 36},
+            {"hihat-aberto", "Hi-hat aberto", false, 36},
+            {"808", "808", true, 36},
+            {"timbal", "Timbal", true, 45}};
 }
 
 bool pecaTemNota(const InstrumentoProjeto& instrumento,
@@ -386,6 +456,76 @@ const wchar_t* kStatusVazio =
     L"Projeto vazio. Aperte Adicionar instrumento para começar.";
 
 // ------------------------------------------------------------------
+// Duração total do projeto: linha própria, sempre atualizada, no
+// formato "Duração total do projeto: termina em 1,7 segundos, que é
+// igual a 1700 milissegundos" (frase do núcleo, testável). O número
+// é exatamente o ciclo do engine (duracaoProjetoMs): o maior fim
+// entre os instrumentos, e é esse ciclo que o Tocar continuamente
+// repete. Cada instrumento também tem a sua linha de fim, no mesmo
+// formato, pra encaixar os outros sem encaixar por cima. As linhas
+// mudam a cada alteração, sem anunciar; o status anuncia só quando
+// a duração muda de verdade e o João sai do campo (ou numa mudança
+// estrutural: adicionar/remover/abrir), pra não tagarelar a cada
+// tecla enquanto ele digita.
+// ------------------------------------------------------------------
+int duracaoTotalAtual() { return duracaoProjetoMs(g_app.projeto); }
+
+std::wstring fraseDuracaoTotal() {
+    return paraWide(fraseDuracaoTotalProjeto(g_app.projeto));
+}
+
+std::wstring textoLinhaDuracao() {
+    return paraWide(textoLinhaDuracaoProjeto(g_app.projeto));
+}
+
+// Linha do fim dentro do instrumento, com o nome dele na frente pra
+// leitura solta pelo NVDA não ficar sem dono: "Piano 1: termina em
+// 1,7 segundos, que é igual a 1700 milissegundos."
+std::wstring textoFimInstrumento(int instrumento) {
+    return nomeExibicao(instrumento) + L": " +
+           paraWide(fraseFimInstrumento(
+               g_app.projeto, static_cast<std::size_t>(instrumento)));
+}
+
+void atualizarLinhaDuracao() {
+    if (g_app.duracaoLabel && IsWindow(g_app.duracaoLabel)) {
+        SetWindowTextW(g_app.duracaoLabel, textoLinhaDuracao().c_str());
+    }
+    const std::size_t total = std::min(
+        g_app.fimInstrumentoLabels.size(), g_app.projeto.instrumentos.size());
+    for (std::size_t i = 0; i < total; ++i) {
+        HWND rotulo = g_app.fimInstrumentoLabels[i];
+        if (rotulo && IsWindow(rotulo)) {
+            SetWindowTextW(rotulo,
+                           textoFimInstrumento(static_cast<int>(i)).c_str());
+        }
+    }
+}
+
+// Marca a duração atual como já anunciada (mudança estrutural já
+// colocou a frase no status, ou a interface acabou de reconstruir).
+void sincronizarDuracaoAnunciada() {
+    g_app.duracaoAnunciada = duracaoTotalAtual();
+    g_app.duracaoAnunciadaValida = true;
+    atualizarLinhaDuracao();
+}
+
+void anunciarDuracaoSeMudou() {
+    atualizarLinhaDuracao();
+    const int atual = duracaoTotalAtual();
+    if (g_app.duracaoAnunciadaValida && atual == g_app.duracaoAnunciada) {
+        return;
+    }
+    g_app.duracaoAnunciada = atual;
+    g_app.duracaoAnunciadaValida = true;
+    SetStatus(fraseDuracaoTotal());
+}
+
+// Definida no fim do arquivo; a importação local recarrega o
+// catálogo (fábrica + instrumentos-locais/) depois de registrar.
+void carregarCatalogoApp();
+
+// ------------------------------------------------------------------
 // Controles: cada um na sua própria linha, rótulo antes, um por
 // linha (regra do NVDA). A interface inteira é reconstruída a cada
 // mudança de estrutura, preservando o foco pela chave do controle.
@@ -397,8 +537,15 @@ enum class TipoControle {
     ComboInstrumentoNovo,
     BotaoConfirmarAdicionar,
     BotaoCancelarAdicionar,
+    BotaoAdicionarLocal,
+    EditNomeLocal,
+    ComboCategoriaLocal,
+    EditNotaBaseLocal,
+    BotaoEscolherArquivosLocais,
+    BotaoEscolherPastaLocal,
+    BotaoConfirmarLocal,
+    BotaoCancelarLocal,
     CheckTocarInstrumento,
-    CheckSoUmaVez,
     TrackVolume,
     EditVolume,
     ComboPeca,
@@ -432,6 +579,16 @@ struct Controle {
     HWND par = nullptr; // deslizador <-> campo numérico
     std::vector<std::string> opcoesIds;
     int ultimoValor = 0;
+    // Deslizador numérico sem limite (repetições, ms, volume): a
+    // faixa do controle expande conforme ele anda/digita, o valor
+    // exato nunca é cortado. O de nota não: faixa é a extensão do
+    // instrumento, fixa.
+    bool semLimite = false;
+    FaixaDeslizante faixa;
+    int margemExpansao = 0;
+    int passoExpansao = 1;
+    bool expansaoPendenteAnuncio = false;
+    bool expansaoJaAnunciada = false;
 };
 
 std::vector<Controle> g_controles;
@@ -545,19 +702,37 @@ int adicionarCombo(const std::vector<std::wstring>& opcoes,
     return indice;
 }
 
-int adicionarTrack(const std::wstring& nome, int minimo, int maximo,
-                   int valor, TipoControle tipo, const std::string& chave,
-                   int instrumento, int evento, const std::string& campo) {
+// Deslizador em linha própria. semLimite = true pros valores
+// numéricos (repetições, ms, volume): faixa de referência só é o
+// ponto de partida, ela expande pra incluir o valor atual e continua
+// expandindo conforme ele sobe/desce ou digita além — sem teto e
+// sem piso. semLimite = false só pro de nota: faixa é a extensão do
+// instrumento (grave até agudo), e valor salvo fora dela entra na
+// faixa pra não ser mudado em silêncio ao abrir o projeto.
+int adicionarTrack(const std::wstring& nome, int minimoReferencia,
+                   int maximoReferencia, int valor, TipoControle tipo,
+                   const std::string& chave, int instrumento, int evento,
+                   const std::string& campo, bool semLimite,
+                   int margemExpansao, int passoExpansao, int passoPagina) {
     const int indice = adicionarControle(
         TRACKBAR_CLASSW, nome, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 32, tipo,
         chave, instrumento, evento, campo);
     Controle& controle = g_controles[static_cast<std::size_t>(indice)];
     controle.ultimoValor = valor;
-    SendMessageW(controle.hwnd, TBM_SETRANGEMIN, FALSE, minimo);
-    SendMessageW(controle.hwnd, TBM_SETRANGEMAX, TRUE, maximo);
+    controle.semLimite = semLimite;
+    controle.margemExpansao = margemExpansao;
+    controle.passoExpansao = passoExpansao;
+    controle.faixa = semLimite
+                         ? faixaDeslizanteParaValor(minimoReferencia,
+                                                    maximoReferencia, valor,
+                                                    margemExpansao,
+                                                    passoExpansao)
+                         : FaixaDeslizante{std::min(minimoReferencia, valor),
+                                           std::max(maximoReferencia, valor)};
+    SendMessageW(controle.hwnd, TBM_SETRANGEMIN, FALSE, controle.faixa.minimo);
+    SendMessageW(controle.hwnd, TBM_SETRANGEMAX, TRUE, controle.faixa.maximo);
     SendMessageW(controle.hwnd, TBM_SETLINESIZE, 0, 1);
-    SendMessageW(controle.hwnd, TBM_SETPAGESIZE, 0,
-                 tipo == TipoControle::TrackNota ? 1 : 10);
+    SendMessageW(controle.hwnd, TBM_SETPAGESIZE, 0, passoPagina);
     SendMessageW(controle.hwnd, TBM_SETPOS, TRUE, valor);
     return indice;
 }
@@ -604,17 +779,24 @@ struct SpecCampo {
     const char* campo;
     const wchar_t* rotulo;
     const wchar_t* unidade;
-    int minimo;
-    int maximo;
-    bool comDeslizador;
+    // Faixa de referência do deslizador: só o ponto de partida.
+    // Todos estes valores são sem teto e sem piso — a faixa expande
+    // conforme ele anda com as setas ou digita além, negativos
+    // incluídos, e o campo ao lado guarda o valor exato.
+    int minimoReferencia;
+    int maximoReferencia;
+    int margemExpansao;
+    int passoExpansao;
+    int passoPagina;
 };
 
 const SpecCampo kCampos[] = {
-    {"inicio", L"Começa em", L"milissegundos", -16000, 60000, true},
-    {"duracao", L"Duração", L"milissegundos", -16000, 16000, true},
-    {"repeticoes", L"Repetições", L"vezes", -64, 64, false},
-    {"intervalo", L"Intervalo entre repetições", L"milissegundos", -8000, 16000,
-     true},
+    {"inicio", L"Começa em", L"milissegundos", -16000, 60000, 500, 16000, 10},
+    {"duracao", L"Duração", L"milissegundos", -16000, 16000, 500, 16000, 10},
+    {"repeticoes", L"Repetições, quantas vezes toca (1 é uma única vez)",
+     L"vezes", -64, 64, 4, 64, 10},
+    {"intervalo", L"Intervalo entre repetições", L"milissegundos", -8000,
+     16000, 500, 16000, 10},
 };
 
 int valorCampo(const Evento& evento, const std::string& campo) {
@@ -655,29 +837,152 @@ std::string chaveEv(int instrumento, int evento, const std::string& sufixo) {
                      "ev" + std::to_string(evento) + "-" + sufixo);
 }
 
+// Extensão do deslizador de nota deste evento: melódico vai da nota
+// amostrada mais grave à mais aguda do manifesto; timbal/808 vai da
+// extensão declarada da peça ou da nota base ± duas oitavas. Sem
+// manifesto (reserva ou pack ausente), dó 2 até dó 6 no melódico e
+// nota base ± duas oitavas na peça.
+FaixaDeslizante extensaoNotaEvento(int instrumento, int evento) {
+    const InstrumentoProjeto& inst =
+        g_app.projeto.instrumentos[static_cast<std::size_t>(instrumento)];
+    const Evento& ev = inst.eventos[static_cast<std::size_t>(evento)];
+    const InstrumentoDef* def = g_app.catalogo.porId(inst.instrumentoId);
+    if (inst.categoria == "bateria") {
+        if (def) {
+            if (const Peca* peca = def->pecaPorId(ev.pecaId)) {
+                return extensaoNotaPeca(*peca);
+            }
+        }
+        for (const PecaUi& peca : pecasDoInstrumento(inst)) {
+            if (peca.id == ev.pecaId) {
+                return {peca.midiBase - 24, peca.midiBase + 24};
+            }
+        }
+        return {ev.midi - 24, ev.midi + 24};
+    }
+    if (def) return extensaoNotas(*def);
+    return {36, 84};
+}
+
 void construirInterface() {
     g_y = 12;
+    g_app.fimInstrumentoLabels.clear();
     adicionarEstatico(L"Criar Música — Beat", 28);
     const int indiceStatus = adicionarEstatico(g_app.statusTexto, 72);
     g_app.statusLabel =
         g_controles[static_cast<std::size_t>(indiceStatus)].hwnd;
+    const int indiceDuracao = adicionarEstatico(textoLinhaDuracao(), 88);
+    g_app.duracaoLabel =
+        g_controles[static_cast<std::size_t>(indiceDuracao)].hwnd;
+    int totalLocais = 0;
+    for (const InstrumentoDef& def : g_app.catalogo.instrumentos) {
+        if (def.local) ++totalLocais;
+    }
     adicionarEstatico(
-        L"Instrumentos encontrados na pasta instrumentos: " +
+        L"Instrumentos encontrados: " +
             std::to_wstring(g_app.catalogo.instrumentos.size()) +
+            L", sendo " + std::to_wstring(totalLocais) +
+            L" do seu computador" +
             (g_app.catalogo.instrumentos.empty()
-                 ? L". Sem a pasta, uso sons de reserva pra nunca ficar mudo."
-                 : L"."),
-        24);
+                 ? L". Sem a pasta instrumentos, uso sons de reserva pra "
+                   L"nunca ficar mudo."
+                 : L". A abertura lê só esta lista, pra abrir rápido: "
+                   L"cada instrumento carrega os sons dele quando você "
+                   L"adiciona, ouve a prévia, toca ou exporta."),
+        40);
     adicionarEstatico(
-        L"Valores negativos são aceitos em todos os campos: começo "
-        L"negativo enrola pro fim do ciclo, intervalo zero ou negativo "
-        L"prende a repetição, repetições zero ou negativa repete até "
+        L"Repetições, começo, duração, intervalo e volume são sem "
+        L"limite: o deslizador sobe e desce à vontade, sem teto e sem "
+        L"piso, e o campo de edição ao lado guarda o valor exato — "
+        L"digitar além expande a faixa do deslizador, nada é cortado. "
+        L"Valores negativos são aceitos: começo negativo enrola pro "
+        L"fim do ciclo, intervalo zero ou negativo prende a repetição "
+        L"no ta-ta-ta, repetições zero ou negativa repete até "
         L"preencher o ciclo, duração negativa toca ao contrário e "
-        L"volume negativo inverte a fase.",
-        64);
+        L"volume negativo inverte a fase. O deslizador de nota é "
+        L"outra coisa: ele escolhe a nota do grave ao agudo dentro da "
+        L"extensão do instrumento, com prévia a cada passo, e o campo "
+        L"ao lado mostra o nome da nota em português.",
+        112);
     adicionarBotao(L"Adicionar instrumento",
                    TipoControle::BotaoAdicionarInstrumento,
                    "adicionar-instrumento");
+    adicionarBotao(L"Adicionar instrumento do meu computador",
+                   TipoControle::BotaoAdicionarLocal, "adicionar-local");
+
+    if (g_app.painelLocalAberto) {
+        const bool bateriaLocal = g_app.categoriaLocal == 1;
+        adicionarEstatico(
+            L"Instrumento do seu computador: os arquivos WAV do seu pack "
+            L"são copiados pra pasta instrumentos-locais ao lado do "
+            L"aplicativo e ficam só neste computador. Eles não vão pro "
+            L"repositório nem pro zip. Pack comprado é de uso pessoal: "
+            L"não redistribua os arquivos.",
+            88);
+        adicionarEstatico(L"Nome do instrumento do meu computador:");
+        adicionarEdit(g_app.nomeLocal, TipoControle::EditNomeLocal,
+                      "nome-local", -1, -1, "");
+        adicionarEstatico(L"Categoria do instrumento do meu computador:");
+        adicionarCombo({L"Melódico", L"Bateria (kit)"}, {0, 1},
+                       g_app.categoriaLocal,
+                       TipoControle::ComboCategoriaLocal, "categoria-local");
+        adicionarEstatico(
+            bateriaLocal
+                ? L"Nota base das peças com nota (timbal e 808), em "
+                  L"número MIDI. Se o nome do arquivo já tiver a nota, "
+                  L"como 808_C2, ela é detectada e vale mais que este "
+                  L"campo:"
+                : L"Nota base do instrumento, em número MIDI (60 é dó 4). "
+                  L"Vale pros arquivos sem nota no nome; arquivo com "
+                  L"nota no nome, como Piano_C4 ou Do5, é detectado "
+                  L"sozinho. As outras notas são geradas a partir da "
+                  L"nota de cada arquivo:",
+            72);
+        adicionarEdit(std::to_wstring(g_app.notaBaseLocal),
+                      TipoControle::EditNotaBaseLocal, "nota-base-local", -1,
+                      -1, "");
+        adicionarEstatico(
+            L"Nota base atual: " + paraWide(nomeNota(g_app.notaBaseLocal)) +
+            L" (número MIDI " + std::to_wstring(g_app.notaBaseLocal) +
+            L").");
+        adicionarBotao(L"Escolher arquivos WAV do meu computador",
+                       TipoControle::BotaoEscolherArquivosLocais,
+                       "escolher-arquivos-locais");
+        adicionarBotao(L"Escolher uma pasta com arquivos WAV",
+                       TipoControle::BotaoEscolherPastaLocal,
+                       "escolher-pasta-local");
+        if (g_app.arquivosLocais.empty()) {
+            adicionarEstatico(
+                L"Nenhum arquivo WAV escolhido ainda. Aperte Escolher "
+                L"arquivos WAV ou Escolher uma pasta com arquivos WAV.",
+                48);
+        } else {
+            std::wstring resumo =
+                std::to_wstring(g_app.arquivosLocais.size()) +
+                L" arquivo(s) WAV escolhido(s): ";
+            const std::size_t mostrar =
+                std::min<std::size_t>(g_app.arquivosLocais.size(), 6);
+            for (std::size_t i = 0; i < mostrar; ++i) {
+                const std::wstring& caminho = g_app.arquivosLocais[i];
+                const std::size_t barra = caminho.find_last_of(L"\\/");
+                if (i > 0) resumo += L", ";
+                resumo += barra == std::wstring::npos
+                              ? caminho
+                              : caminho.substr(barra + 1);
+            }
+            if (g_app.arquivosLocais.size() > mostrar) {
+                resumo += L" e mais " +
+                          std::to_wstring(g_app.arquivosLocais.size() -
+                                          mostrar);
+            }
+            resumo += L".";
+            adicionarEstatico(resumo, 72);
+        }
+        adicionarBotao(L"Confirmar adicionar instrumento do meu computador",
+                       TipoControle::BotaoConfirmarLocal, "confirmar-local");
+        adicionarBotao(L"Cancelar adicionar instrumento do meu computador",
+                       TipoControle::BotaoCancelarLocal, "cancelar-local");
+    }
 
     if (g_app.painelAdicionarAberto) {
         adicionarEstatico(L"Categoria do instrumento novo:");
@@ -727,6 +1032,14 @@ void construirInterface() {
                               paraWide(instrumento.nome) +
                               (bateria ? L" (Bateria)" : L" (Melódico)"),
                           28);
+        // Linha própria com o fim deste instrumento, logo no começo
+        // dele: "Piano 1: termina em 1,7 segundos, que é igual a
+        // 1700 milissegundos." Atualiza a cada alteração (ver
+        // atualizarLinhaDuracao), sem anunciar no status.
+        const int indiceFim =
+            adicionarEstatico(textoFimInstrumento(inst), 64);
+        g_app.fimInstrumentoLabels.push_back(
+            g_controles[static_cast<std::size_t>(indiceFim)].hwnd);
         adicionarCheck(L"Tocar este instrumento", instrumento.tocar,
                        TipoControle::CheckTocarInstrumento,
                        chaveInst(inst, "tocar"), inst);
@@ -734,9 +1047,11 @@ void construirInterface() {
         const int trackVol = adicionarTrack(
             rotuloVolume(inst), -100, 100, instrumento.volume,
             TipoControle::TrackVolume, chaveInst(inst, "volume-track"), inst,
-            -1, "");
+            -1, "", true, 10, 100, 10);
         adicionarEstatico(L"Volume do " + nomeExibicao(inst) +
-                          L" em porcentagem, campo para digitar:");
+                          L" em porcentagem, campo para digitar o valor "
+                          L"exato, sem limite (acima de 100 vale, "
+                          L"negativo inverte a fase):");
         const int editVol = adicionarEdit(
             std::to_wstring(instrumento.volume), TipoControle::EditVolume,
             chaveInst(inst, "volume-edit"), inst, -1, "");
@@ -772,17 +1087,23 @@ void construirInterface() {
                                chaveEv(inst, ev, "peca"), inst, ev, ids);
             }
             if (!bateria || pecaTemNota(instrumento, evento.pecaId)) {
+                const FaixaDeslizante extensao = extensaoNotaEvento(inst, ev);
                 const int rotulo = adicionarEstatico(rotuloNota(inst, ev));
                 const int track = adicionarTrack(
-                    rotuloNota(inst, ev), 36, 84, evento.midi,
-                    TipoControle::TrackNota, chaveEv(inst, ev, "nota-track"),
-                    inst, ev, "");
+                    rotuloNota(inst, ev), extensao.minimo, extensao.maximo,
+                    evento.midi, TipoControle::TrackNota,
+                    chaveEv(inst, ev, "nota-track"), inst, ev, "", false, 0,
+                    1, 1);
                 adicionarEstatico(
                     std::wstring(bateria ? L"Batida " : L"Nota ") +
                     std::to_wstring(e + 1) + L" do " + nomeExibicao(inst) +
-                    L" em número MIDI, campo para digitar:");
+                    L", nome da nota em português, campo para digitar o "
+                    L"nome ou o número MIDI. Extensão deste instrumento: " +
+                    paraWide(nomeNota(extensao.minimo)) + L" até " +
+                    paraWide(nomeNota(extensao.maximo)) + L":",
+                    48);
                 const int edit = adicionarEdit(
-                    std::to_wstring(evento.midi), TipoControle::EditNota,
+                    paraWide(nomeNota(evento.midi)), TipoControle::EditNota,
                     chaveEv(inst, ev, "nota-edit"), inst, ev, "");
                 ligarPar(track, edit, rotulo);
             } else {
@@ -792,59 +1113,27 @@ void construirInterface() {
                     40);
             }
             for (const SpecCampo& spec : kCampos) {
-                if (std::string(spec.campo) == "repeticoes") {
-                    adicionarCheck(
-                        std::wstring(bateria ? L"Batida " : L"Nota ") +
-                            std::to_wstring(e + 1) + L" do " +
-                            nomeExibicao(inst) + L": Tocar só uma vez",
-                        evento.tocarSoUmaVez, TipoControle::CheckSoUmaVez,
-                        chaveEv(inst, ev, "so-uma-vez"), inst, ev);
-                }
-                const bool campoDesabilitado =
-                    evento.tocarSoUmaVez &&
-                    (std::string(spec.campo) == "repeticoes" ||
-                     std::string(spec.campo) == "intervalo");
                 const int rotulo =
                     adicionarEstatico(rotuloCampo(inst, ev, spec));
-                int track = -1;
-                if (spec.comDeslizador) {
-                    track = adicionarTrack(
-                        rotuloCampo(inst, ev, spec), spec.minimo, spec.maximo,
-                        std::max(spec.minimo,
-                                 std::min(spec.maximo,
-                                          valorCampo(evento, spec.campo))),
-                        TipoControle::TrackCampo,
-                        chaveEv(inst, ev, std::string(spec.campo) + "-track"),
-                        inst, ev, spec.campo);
-                }
-                adicionarEstatico(
-                    rotuloCampo(inst, ev, spec) +
-                    L". Campo para digitar em " + spec.unidade + L":" +
-                    (campoDesabilitado
-                         ? L" (desabilitado porque Tocar só uma vez está "
-                           L"marcado; o valor fica guardado)"
-                         : L""));
+                const int track = adicionarTrack(
+                    rotuloCampo(inst, ev, spec), spec.minimoReferencia,
+                    spec.maximoReferencia, valorCampo(evento, spec.campo),
+                    TipoControle::TrackCampo,
+                    chaveEv(inst, ev, std::string(spec.campo) + "-track"),
+                    inst, ev, spec.campo, true, spec.margemExpansao,
+                    spec.passoExpansao, spec.passoPagina);
+                adicionarEstatico(rotuloCampo(inst, ev, spec) +
+                                  L". Campo para digitar o valor exato em " +
+                                  spec.unidade +
+                                  L", sem limite (digitar além expande a "
+                                  L"faixa do deslizador):",
+                                  48);
                 const int edit = adicionarEdit(
                     std::to_wstring(valorCampo(evento, spec.campo)),
                     TipoControle::EditCampo,
                     chaveEv(inst, ev, std::string(spec.campo) + "-edit"), inst,
                     ev, spec.campo);
-                if (track >= 0) {
-                    ligarPar(track, edit, rotulo);
-                } else {
-                    g_controles[static_cast<std::size_t>(edit)].rotulo =
-                        g_controles[static_cast<std::size_t>(rotulo)].hwnd;
-                }
-                if (campoDesabilitado) {
-                    if (track >= 0) {
-                        EnableWindow(
-                            g_controles[static_cast<std::size_t>(track)].hwnd,
-                            FALSE);
-                    }
-                    EnableWindow(
-                        g_controles[static_cast<std::size_t>(edit)].hwnd,
-                        FALSE);
-                }
+                ligarPar(track, edit, rotulo);
             }
             adicionarBotao(bateria ? L"Remover batida" : L"Remover nota",
                            TipoControle::BotaoRemoverEvento,
@@ -963,8 +1252,13 @@ void reconstruir(const std::string& focoChave = "") {
     g_controles.reserve(8192);
     g_proximoId = 1000;
     g_app.statusLabel = nullptr;
+    g_app.duracaoLabel = nullptr;
+    g_app.fimInstrumentoLabels.clear();
     construirInterface();
     g_app.construindo = false;
+    // A linha de duração já nasceu com o número novo; quem chamou
+    // coloca a frase no status se for mudança estrutural.
+    sincronizarDuracaoAnunciada();
     // Se o conteúdo encolheu, volta a rolagem pro limite válido.
     RECT cliente{};
     GetClientRect(g_app.window, &cliente);
@@ -976,13 +1270,25 @@ void reconstruir(const std::string& focoChave = "") {
     if (!focoChave.empty()) focarChave(focoChave);
 }
 
+// Lê o inteiro exato do campo, sem clamp nenhum: qualquer valor
+// dentro do inteiro de 32 bits vale como foi digitado, negativo
+// incluído. Texto incompleto ("-", ""), com letra no meio ou além
+// da representação devolve false e não mexe no valor — quem chama
+// mantém o valor atual e avisa no status ao sair do campo, em vez
+// de corrigir em silêncio.
 bool lerInteiroEdit(HWND edit, int& valor) {
     wchar_t texto[64] = {};
     GetWindowTextW(edit, texto, 64);
+    const wchar_t* inicio = texto;
+    while (*inicio == L' ' || *inicio == L'\t') ++inicio;
     wchar_t* fim = nullptr;
-    const long lido = wcstol(texto, &fim, 10);
-    if (fim == texto) return false;
-    valor = static_cast<int>(std::max(-1000000L, std::min(1000000L, lido)));
+    errno = 0;
+    const long long lido = wcstoll(inicio, &fim, 10);
+    if (fim == inicio || errno == ERANGE) return false;
+    while (*fim == L' ' || *fim == L'\t') ++fim;
+    if (*fim != L'\0') return false;
+    if (lido > 2147483647LL || lido < -2147483648LL) return false;
+    valor = static_cast<int>(lido);
     return true;
 }
 
@@ -1010,15 +1316,6 @@ void lerInterface() {
                         BST_CHECKED;
                 }
                 break;
-            case TipoControle::CheckSoUmaVez:
-                if (evValido) {
-                    g_app.projeto.instrumentos[static_cast<std::size_t>(inst)]
-                        .eventos[static_cast<std::size_t>(ev)]
-                        .tocarSoUmaVez =
-                        SendMessageW(controle.hwnd, BM_GETCHECK, 0, 0) ==
-                        BST_CHECKED;
-                }
-                break;
             case TipoControle::EditVolume: {
                 int valor = 0;
                 if (instValido && lerInteiroEdit(controle.hwnd, valor)) {
@@ -1028,11 +1325,25 @@ void lerInterface() {
                 break;
             }
             case TipoControle::EditNota: {
+                // O campo mostra o nome da nota em português; aceita
+                // digitar o nome ou o número MIDI, dentro da
+                // extensão do instrumento. Fora dela ou ilegível,
+                // mantém a nota atual (o aviso vai no status ao
+                // sair do campo).
+                wchar_t texto[128] = {};
+                GetWindowTextW(controle.hwnd, texto, 128);
                 int valor = 0;
-                if (evValido && lerInteiroEdit(controle.hwnd, valor)) {
-                    g_app.projeto.instrumentos[static_cast<std::size_t>(inst)]
-                        .eventos[static_cast<std::size_t>(ev)]
-                        .midi = valor;
+                if (evValido &&
+                    analisarNotaDigitada(paraUtf8(texto), valor)) {
+                    const FaixaDeslizante extensao =
+                        extensaoNotaEvento(inst, ev);
+                    if (valor >= extensao.minimo &&
+                        valor <= extensao.maximo) {
+                        g_app.projeto
+                            .instrumentos[static_cast<std::size_t>(inst)]
+                            .eventos[static_cast<std::size_t>(ev)]
+                            .midi = valor;
+                    }
                 }
                 break;
             }
@@ -1095,10 +1406,195 @@ void lerInterface() {
                 }
                 break;
             }
+            case TipoControle::EditNomeLocal: {
+                wchar_t texto[512] = {};
+                GetWindowTextW(controle.hwnd, texto, 512);
+                g_app.nomeLocal = texto;
+                break;
+            }
+            case TipoControle::EditNotaBaseLocal: {
+                int valor = 0;
+                if (lerInteiroEdit(controle.hwnd, valor)) {
+                    g_app.notaBaseLocal = valor;
+                }
+                break;
+            }
+            case TipoControle::ComboCategoriaLocal: {
+                const LRESULT sel =
+                    SendMessageW(controle.hwnd, CB_GETCURSEL, 0, 0);
+                if (sel != CB_ERR) {
+                    g_app.categoriaLocal = static_cast<int>(SendMessageW(
+                        controle.hwnd, CB_GETITEMDATA,
+                        static_cast<WPARAM>(sel), 0));
+                }
+                break;
+            }
             default:
                 break;
         }
     }
+}
+
+// ------------------------------------------------------------------
+// Carregamento preguiçoso na interface. Uma carga por vez: a thread
+// lê os WAVs do instrumento (núcleo, cache em RAM) e avisa a janela
+// quando termina; tocar/exportar/recarregar o catálogo esperam a
+// thread antes de mexer no catálogo, e o contínuo adia até o
+// "pronto". Prévia pedida durante a carga fica pendente (vale a
+// última, com o valor atual da nota/peça) e toca ao ficar pronto.
+// ------------------------------------------------------------------
+constexpr UINT kMensagemCargaPronta = WM_APP + 1;
+
+void previaEvento(int instrumento, int evento);
+bool tentarIniciarContinuo();
+
+std::vector<std::string> idsInstrumentosProjeto() {
+    std::vector<std::string> ids;
+    for (const InstrumentoProjeto& instrumento : g_app.projeto.instrumentos) {
+        ids.push_back(instrumento.instrumentoId);
+    }
+    return ids;
+}
+
+// " Aviso: ...; e mais N aviso(s)." pra colar no status final.
+std::wstring textoAvisoCarga(const std::vector<std::string>& avisos) {
+    if (avisos.empty()) return L"";
+    std::wstring texto = L" Aviso: ";
+    const std::size_t mostrar = std::min<std::size_t>(avisos.size(), 2);
+    for (std::size_t i = 0; i < mostrar; ++i) {
+        if (i > 0) texto += L"; ";
+        texto += paraWide(avisos[i]);
+    }
+    if (avisos.size() > mostrar) {
+        texto += L"; e mais " +
+                 std::to_wstring(avisos.size() - mostrar) + L" aviso(s)";
+    }
+    texto += L".";
+    return texto;
+}
+
+std::wstring consumirAvisoCarga() {
+    const std::wstring texto = textoAvisoCarga(g_app.cargaAvisos);
+    g_app.cargaAvisos.clear();
+    return texto;
+}
+
+// Espera a carga assíncrona terminar (tocar/exportar/fechar/
+// recarregar catálogo). Cancela prévia pendente e status adiado:
+// quem chamou coloca o status final. Avisos ficam em cargaAvisos
+// pra consumirAvisoCarga.
+void aguardarCarga() {
+    if (g_app.threadCarga.joinable()) g_app.threadCarga.join();
+    g_app.cargaEmAndamento = false;
+    g_app.previaPendente = false;
+    g_app.continuoAguardandoCarga = false;
+    g_app.statusAposCarga.clear();
+}
+
+// Começa a ler os WAVs do instrumento numa thread, anunciando
+// "Carregando instrumento..." no status. Devolve false se já está
+// em cache (ou não existe): aí é só usar. Se já está carregando
+// este mesmo, devolve true sem repetir o anúncio; se é outro,
+// espera ele terminar primeiro (uma carga por vez).
+bool iniciarCargaAssincrona(const std::string& instrumentoId,
+                            bool preservarStatus = false) {
+    const InstrumentoDef* def = g_app.catalogo.porId(instrumentoId);
+    if (!def || def->samplesTentados || !g_app.window) return false;
+    if (g_app.cargaEmAndamento) {
+        if (g_app.cargaInstrumentoId == instrumentoId) return true;
+        aguardarCarga();
+        // Pode ter entrado no cache enquanto esperava (descarte/
+        // recarga): confere de novo antes de anunciar.
+        def = g_app.catalogo.porId(instrumentoId);
+        if (!def || def->samplesTentados) return false;
+    }
+    g_app.cargaInstrumentoId = instrumentoId;
+    g_app.cargaInstrumentoNome = paraWide(nomeExibicaoInstrumento(*def));
+    g_app.cargaAvisos.clear();
+    g_app.statusAposCarga.clear();
+    const std::wstring carregando = L"Carregando instrumento... " +
+                                    g_app.cargaInstrumentoNome + L".";
+    SetStatus(preservarStatus && !g_app.statusTexto.empty()
+                  ? g_app.statusTexto + L" " + carregando
+                  : carregando);
+    if (g_app.window) UpdateWindow(g_app.window);
+    const std::vector<std::string> protegidos = idsInstrumentosProjeto();
+    g_app.cargaEmAndamento = true;
+    g_app.threadCarga = std::thread([instrumentoId, protegidos]() {
+        const ResultadoCargaInstrumento carga = garantirInstrumentoCarregado(
+            g_app.catalogo, instrumentoId, protegidos);
+        g_app.cargaAvisos = carga.avisos;
+        if (g_app.window) {
+            PostMessageW(g_app.window, kMensagemCargaPronta, 0, 0);
+        }
+    });
+    return true;
+}
+
+// Carga síncrona com anúncio, pros caminhos em que o João apertou
+// o botão e espera o resultado (tocar, exportar): anuncia
+// "Carregando instrumento..." pintando o status antes de ler, lê o
+// que falta e devolve o aviso (se houve) pra colar no status final,
+// que é o "pronto" desses caminhos (Tocando/Exportado).
+std::wstring prepararComStatus(const Projeto& projeto,
+                               bool exportacaoInteira) {
+    aguardarCarga();
+    std::wstring aviso = consumirAvisoCarga();
+    const std::vector<std::string> faltando =
+        instrumentosDoProjetoNaoCarregados(g_app.catalogo, projeto,
+                                           exportacaoInteira);
+    if (faltando.empty()) return aviso;
+    std::wstring nomes;
+    for (std::size_t i = 0; i < faltando.size(); ++i) {
+        if (i > 0) nomes += L", ";
+        const InstrumentoDef* def = g_app.catalogo.porId(faltando[i]);
+        nomes += def ? paraWide(nomeExibicaoInstrumento(*def))
+                     : paraWide(faltando[i]);
+    }
+    SetStatus(L"Carregando instrumento... " + nomes + L".");
+    if (g_app.window) UpdateWindow(g_app.window);
+    aviso += textoAvisoCarga(prepararInstrumentosDoProjeto(
+        g_app.catalogo, projeto, exportacaoInteira));
+    return aviso;
+}
+
+// A thread terminou: anuncia pronto (com aviso, se algum WAV
+// faltou/corrompeu — som de reserva cobre), toca a prévia pendente
+// e/ou começa o contínuo que estava esperando.
+void aoCargaPronta() {
+    if (!g_app.cargaEmAndamento) return; // já esperada por outro caminho
+    if (g_app.threadCarga.joinable()) g_app.threadCarga.join();
+    g_app.cargaEmAndamento = false;
+    const std::wstring aviso = consumirAvisoCarga();
+    const std::wstring nome = g_app.cargaInstrumentoNome;
+    const std::wstring statusApos = g_app.statusAposCarga;
+    g_app.statusAposCarga.clear();
+    const bool previaPendente = g_app.previaPendente;
+    const int previaInstrumento = g_app.previaPendenteInstrumento;
+    const int previaEventoIndice = g_app.previaPendenteEvento;
+    g_app.previaPendente = false;
+    // Contínuo marcado esperando (ou que perdeu a espera porque
+    // outra carga passou na frente): tenta começar agora que este
+    // instrumento ficou pronto.
+    if (g_app.continuoAguardandoCarga ||
+        (g_app.projeto.tocarContinuamente && !g_app.reproducao.tocando)) {
+        g_app.continuoAguardandoCarga = false;
+        if (tentarIniciarContinuo()) {
+            if (!aviso.empty()) SetStatus(g_app.statusTexto + aviso);
+            return;
+        }
+        if (g_app.cargaEmAndamento) return; // próximo instrumento carregando
+    }
+    if (previaPendente) {
+        SetStatus(L"Instrumento " + nome + L" pronto." + aviso);
+        previaEvento(previaInstrumento, previaEventoIndice);
+        return;
+    }
+    if (!statusApos.empty()) {
+        SetStatus(statusApos + aviso);
+        return;
+    }
+    SetStatus(L"Instrumento " + nome + L" pronto." + aviso);
 }
 
 void previaEvento(int instrumento, int evento) {
@@ -1110,20 +1606,50 @@ void previaEvento(int instrumento, int evento) {
     InstrumentoProjeto copia =
         g_app.projeto.instrumentos[static_cast<std::size_t>(instrumento)];
     if (evento < 0 || evento >= static_cast<int>(copia.eventos.size())) return;
+    // Carga de outro instrumento em andamento: espera ela (uma
+    // carga/renderização por vez no catálogo) antes desta prévia.
+    if (g_app.cargaEmAndamento &&
+        copia.instrumentoId != g_app.cargaInstrumentoId) {
+        const std::wstring nomeAnterior = g_app.cargaInstrumentoNome;
+        aguardarCarga();
+        const std::wstring aviso = consumirAvisoCarga();
+        if (!aviso.empty()) {
+            SetStatus(L"Instrumento " + nomeAnterior + L" pronto." + aviso);
+        }
+    }
+    // Primeira prévia de instrumento ainda não lido: carrega numa
+    // thread sem travar o deslizador, anuncia "Carregando
+    // instrumento..." e toca esta prévia (com o valor mais recente)
+    // quando ficar pronto. Em cache, prévia imediata como sempre.
+    if (iniciarCargaAssincrona(copia.instrumentoId, true)) {
+        g_app.previaPendente = true;
+        g_app.previaPendenteInstrumento = instrumento;
+        g_app.previaPendenteEvento = evento;
+        return;
+    }
     Evento unico = copia.eventos[static_cast<std::size_t>(evento)];
     unico.inicioMs = 0;
     unico.repeticoes = 1;
     unico.intervaloMs = 0;
     // Prévia curta, preservando o sinal: duração negativa prévia ao
     // contrário também.
-    unico.duracaoMs =
+    unico.duracaoMs = static_cast<int>(
         (unico.duracaoMs < 0 ? -1 : 1) *
-        std::max(250, std::min(900, std::abs(unico.duracaoMs)));
+        std::max<long long>(
+            250, std::min<long long>(
+                     900, std::llabs(static_cast<long long>(unico.duracaoMs)))));
     copia.eventos = {unico};
     Projeto projetoPrevia;
     projetoPrevia.instrumentos = {copia};
-    iniciarReproducao(g_app.previa,
-                      renderizar(projetoPrevia, g_app.catalogo, true), false);
+    std::vector<std::string> avisosCarga;
+    iniciarReproducao(
+        g_app.previa,
+        renderizar(projetoPrevia, g_app.catalogo, true, &avisosCarga),
+        false);
+    if (!avisosCarga.empty()) {
+        SetStatus(L"Prévia com som de reserva." +
+                  textoAvisoCarga(avisosCarga));
+    }
 }
 
 int totalEventos() {
@@ -1170,8 +1696,22 @@ bool tentarIniciarContinuo() {
         return g_app.reproducao.tocando;
     }
     if (totalEventos() == 0) return false;
+    // Instrumento audível ainda não lido: carrega na thread e o
+    // contínuo começa sozinho quando ficar pronto (aoCargaPronta),
+    // sem travar a interface nem começar com buraco/reserva.
+    const std::vector<std::string> faltando =
+        instrumentosDoProjetoNaoCarregados(g_app.catalogo, g_app.projeto,
+                                           false);
+    if (g_app.cargaEmAndamento || !faltando.empty()) {
+        if (!g_app.cargaEmAndamento) {
+            iniciarCargaAssincrona(faltando[0], true);
+        }
+        g_app.continuoAguardandoCarga = true;
+        return false;
+    }
+    std::vector<std::string> avisosCarga;
     const std::vector<float> mixagem =
-        renderizar(g_app.projeto, g_app.catalogo, false);
+        renderizar(g_app.projeto, g_app.catalogo, false, &avisosCarga);
     if (picoMixagem(mixagem) <= 0.0f) return false;
     pararReproducao(g_app.previa);
     g_app.mixagemPendentePronta = false;
@@ -1179,9 +1719,11 @@ bool tentarIniciarContinuo() {
         SetStatus(L"Não consegui abrir a saída de som do Windows.");
         return false;
     }
-    SetStatus(L"Tocando continuamente " + descricaoSelecao() +
-              L". Cada alteração que você fizer entra no próximo ciclo, "
-              L"sem precisar apertar Tocar de novo." + avisoTeto(false));
+    SetStatus(L"Tocando continuamente " + descricaoSelecao() + L". " +
+              fraseDuracaoTotal() +
+              L" Cada alteração que você fizer entra no próximo ciclo, "
+              L"sem precisar apertar Tocar de novo." + avisoTeto(false) +
+              textoAvisoCarga(avisosCarga));
     return true;
 }
 
@@ -1203,8 +1745,22 @@ void aoTimerContinuo() {
         return;
     }
     lerInterface();
+    // Instrumento novo ainda carregando (ou por carregar): o ciclo
+    // atual continua tocando e o re-render espera ficar pronto, sem
+    // travar nem entrar com reserva no lugar do som de verdade.
+    const std::vector<std::string> faltando =
+        instrumentosDoProjetoNaoCarregados(g_app.catalogo, g_app.projeto,
+                                           false);
+    if (g_app.cargaEmAndamento || !faltando.empty()) {
+        if (!g_app.cargaEmAndamento) {
+            iniciarCargaAssincrona(faltando[0], true);
+        }
+        if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 250, nullptr);
+        return;
+    }
     // Mesmo se a seleção ficar sem som, o ciclo continua (silêncio)
     // e volta a soar quando houver instrumento audível de novo.
+    // Em cache, renderizar não relê disco a cada ciclo.
     g_app.mixagemPendente =
         renderizar(g_app.projeto, g_app.catalogo, false);
     g_app.mixagemPendentePronta = true;
@@ -1215,6 +1771,8 @@ void aoParar() {
     pararReproducao(g_app.previa);
     if (g_app.window) KillTimer(g_app.window, kTimerContinuo);
     g_app.mixagemPendentePronta = false;
+    g_app.previaPendente = false;
+    g_app.continuoAguardandoCarga = false;
     // Parar também desmarca o contínuo, pra caixa não mentir pro NVDA.
     g_app.projeto.tocarContinuamente = false;
     if (Controle* controle = controlePorChave("continuo")) {
@@ -1247,6 +1805,261 @@ bool dialogoArquivo(bool salvar, const wchar_t* titulo,
     return true;
 }
 
+
+// ------------------------------------------------------------------
+// Adicionar instrumento do meu computador (pack próprio)
+// ------------------------------------------------------------------
+// Diálogo de arquivos do Windows com seleção múltipla (acessível,
+// o mesmo que ele já usa pra abrir projeto). Devolve os caminhos.
+bool dialogoArquivosWav(std::vector<std::wstring>& caminhos) {
+    std::vector<wchar_t> buffer(65536, L'\0');
+    OPENFILENAMEW dialogo{};
+    dialogo.lStructSize = sizeof(dialogo);
+    dialogo.hwndOwner = g_app.window;
+    dialogo.lpstrFilter =
+        L"Arquivos WAV do meu pack\0*.wav\0Todos os arquivos\0*.*\0";
+    dialogo.lpstrFile = buffer.data();
+    dialogo.nMaxFile = static_cast<DWORD>(buffer.size());
+    dialogo.lpstrTitle =
+        L"Escolher arquivos WAV do meu computador (pode selecionar vários)";
+    dialogo.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT |
+                    OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialogo)) return false;
+    // Um arquivo só: caminho completo. Vários: a primeira parte é a
+    // pasta e as seguintes são os nomes, separados por zero.
+    std::vector<std::wstring> partes;
+    const wchar_t* atual = buffer.data();
+    while (*atual != L'\0') {
+        partes.emplace_back(atual);
+        atual += partes.back().size() + 1;
+    }
+    caminhos.clear();
+    if (partes.size() == 1) {
+        caminhos.push_back(partes[0]);
+    } else if (partes.size() > 1) {
+        for (std::size_t i = 1; i < partes.size(); ++i) {
+            caminhos.push_back(partes[0] + L"\\" + partes[i]);
+        }
+    }
+    return !caminhos.empty();
+}
+
+// Seletor de pasta moderno do Windows (mesma janela do Explorer,
+// navegável por teclado e NVDA).
+bool dialogoPasta(std::wstring& pasta) {
+    const HRESULT comInicializado =
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool ok = false;
+    IFileOpenDialog* dialogo = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                                   CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&dialogo)))) {
+        DWORD opcoes = 0;
+        dialogo->GetOptions(&opcoes);
+        dialogo->SetOptions(opcoes | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                            FOS_PATHMUSTEXIST);
+        dialogo->SetTitle(
+            L"Escolher uma pasta com arquivos WAV do meu pack");
+        dialogo->SetOkButtonLabel(L"Escolher esta pasta");
+        if (SUCCEEDED(dialogo->Show(g_app.window))) {
+            IShellItem* item = nullptr;
+            if (SUCCEEDED(dialogo->GetResult(&item))) {
+                PWSTR caminho = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,
+                                                   &caminho))) {
+                    pasta = caminho;
+                    CoTaskMemFree(caminho);
+                    ok = !pasta.empty();
+                }
+                item->Release();
+            }
+        }
+        dialogo->Release();
+    }
+    if (SUCCEEDED(comInicializado)) CoUninitialize();
+    return ok;
+}
+
+// Todos os WAV da pasta e das subpastas dela (pack costuma vir com
+// subpasta por categoria).
+void coletarWavsDaPasta(const std::wstring& pasta,
+                        std::vector<std::wstring>& caminhos) {
+    WIN32_FIND_DATAW dados{};
+    HANDLE busca = FindFirstFileW((pasta + L"\\*").c_str(), &dados);
+    if (busca == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring nome = dados.cFileName;
+        if (nome == L"." || nome == L"..") continue;
+        const std::wstring caminho = pasta + L"\\" + nome;
+        if (dados.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            coletarWavsDaPasta(caminho, caminhos);
+        } else if (terminaCom(nome, L".wav")) {
+            caminhos.push_back(caminho);
+        }
+    } while (FindNextFileW(busca, &dados));
+    FindClose(busca);
+}
+
+void aoEscolherArquivosLocais() {
+    lerInterface();
+    std::vector<std::wstring> escolhidos;
+    if (!dialogoArquivosWav(escolhidos)) {
+        focarChave("escolher-arquivos-locais");
+        SetStatus(g_app.arquivosLocais.empty()
+                      ? L"Escolha de arquivos cancelada. Nenhum arquivo "
+                        L"WAV foi escolhido ainda."
+                      : L"Escolha de arquivos cancelada. Continuam os " +
+                            std::to_wstring(g_app.arquivosLocais.size()) +
+                            L" arquivo(s) WAV escolhidos antes.");
+        return;
+    }
+    g_app.arquivosLocais = std::move(escolhidos);
+    reconstruir("confirmar-local");
+    SetStatus(std::to_wstring(g_app.arquivosLocais.size()) +
+              L" arquivo(s) WAV escolhido(s). Confira o nome, a "
+              L"categoria e a nota base, depois aperte Confirmar "
+              L"adicionar instrumento do meu computador.");
+}
+
+void aoEscolherPastaLocal() {
+    lerInterface();
+    std::wstring pasta;
+    if (!dialogoPasta(pasta)) {
+        focarChave("escolher-pasta-local");
+        SetStatus(g_app.arquivosLocais.empty()
+                      ? L"Escolha de pasta cancelada. Nenhum arquivo WAV "
+                        L"foi escolhido ainda."
+                      : L"Escolha de pasta cancelada. Continuam os " +
+                            std::to_wstring(g_app.arquivosLocais.size()) +
+                            L" arquivo(s) WAV escolhidos antes.");
+        return;
+    }
+    std::vector<std::wstring> encontrados;
+    coletarWavsDaPasta(pasta, encontrados);
+    std::sort(encontrados.begin(), encontrados.end());
+    if (encontrados.empty()) {
+        focarChave("escolher-pasta-local");
+        SetStatus(L"Não achei nenhum arquivo WAV na pasta " + pasta +
+                  L" nem nas subpastas dela. Escolha outra pasta ou "
+                  L"escolha os arquivos WAV direto.");
+        return;
+    }
+    g_app.arquivosLocais = std::move(encontrados);
+    reconstruir("confirmar-local");
+    SetStatus(std::to_wstring(g_app.arquivosLocais.size()) +
+              L" arquivo(s) WAV encontrado(s) na pasta " + pasta +
+              L" e nas subpastas dela. Confira o nome, a categoria e a "
+              L"nota base, depois aperte Confirmar adicionar "
+              L"instrumento do meu computador.");
+}
+
+void aoConfirmarLocal() {
+    lerInterface();
+    // Nome vazio ou só espaços não registra.
+    bool nomeVazio = true;
+    for (const wchar_t c : g_app.nomeLocal) {
+        if (c != L' ' && c != L'\t' && c != L'\r' && c != L'\n') {
+            nomeVazio = false;
+        }
+    }
+    if (nomeVazio) {
+        focarChave("nome-local");
+        SetStatus(L"Dê um nome ao instrumento do seu computador antes "
+                  L"de confirmar, por exemplo Arrochadeira.");
+        return;
+    }
+    if (g_app.arquivosLocais.empty()) {
+        focarChave("escolher-arquivos-locais");
+        SetStatus(L"Escolha os arquivos WAV do seu pack antes de "
+                  L"confirmar: aperte Escolher arquivos WAV do meu "
+                  L"computador ou Escolher uma pasta com arquivos WAV.");
+        return;
+    }
+    const bool bateria = g_app.categoriaLocal == 1;
+    std::vector<std::string> arquivosUtf8;
+    for (const std::wstring& caminho : g_app.arquivosLocais) {
+        arquivosUtf8.push_back(paraUtf8(caminho));
+    }
+    ResultadoRegistroLocal resultado;
+    std::string erro;
+    std::vector<std::string> avisos;
+    if (!registrarInstrumentoLocal(paraUtf8(pastaInstrumentosLocais()),
+                                   paraUtf8(g_app.nomeLocal),
+                                   bateria ? "bateria" : "melodico",
+                                   arquivosUtf8, g_app.notaBaseLocal,
+                                   resultado, erro, avisos)) {
+        focarChave("confirmar-local");
+        SetStatus(paraWide(erro));
+        return;
+    }
+    // Recarrega fábrica + locais: o instrumento novo já entra nas
+    // caixas de combinação, marcado "(meu computador)".
+    carregarCatalogoApp();
+    g_app.painelLocalAberto = false;
+    g_app.arquivosLocais.clear();
+    g_app.nomeLocal.clear();
+    // Deixa a categoria e o instrumento já selecionados no Adicionar
+    // instrumento, pro próximo passo ser só confirmar lá.
+    g_app.categoriaAdicionar = bateria ? 1 : 0;
+    g_app.instrumentoAdicionarId = resultado.id;
+    reconstruir("adicionar-instrumento");
+    agendarAtualizacaoContinua();
+
+    std::wstring status =
+        L"Instrumento do seu computador adicionado: " +
+        paraWide(resultado.nome) + L" (meu computador), categoria " +
+        (bateria ? L"Bateria (kit)" : L"Melódico") + L", com " +
+        std::to_wstring(resultado.totalArquivos) + L" arquivo(s) WAV";
+    if (bateria) {
+        status += L" virando " + std::to_wstring(resultado.totalArquivos) +
+                  L" peça(s), " +
+                  std::to_wstring(resultado.pecasComNota) +
+                  L" com nota (timbal ou 808)";
+    } else {
+        status += L" virando " + std::to_wstring(resultado.totalArquivos) +
+                  L" nota(s), " +
+                  std::to_wstring(resultado.notasDetectadas) +
+                  L" com a nota detectada do nome do arquivo";
+    }
+    status += L". Os arquivos foram copiados pra pasta "
+              L"instrumentos-locais, ao lado do aplicativo, e ficam só "
+              L"neste computador: não vão pro repositório nem pro zip.";
+    if (!resultado.detalhes.empty()) {
+        status += L" Detalhes: ";
+        const std::size_t mostrar =
+            std::min<std::size_t>(resultado.detalhes.size(), 8);
+        for (std::size_t i = 0; i < mostrar; ++i) {
+            if (i > 0) status += L"; ";
+            status += paraWide(resultado.detalhes[i]);
+        }
+        if (resultado.detalhes.size() > mostrar) {
+            status += L"; e mais " +
+                      std::to_wstring(resultado.detalhes.size() - mostrar) +
+                      L" detalhe(s)";
+        }
+        status += L".";
+    }
+    if (!avisos.empty()) {
+        status += L" Avisos: ";
+        const std::size_t mostrar = std::min<std::size_t>(avisos.size(), 4);
+        for (std::size_t i = 0; i < mostrar; ++i) {
+            if (i > 0) status += L"; ";
+            status += paraWide(avisos[i]);
+        }
+        if (avisos.size() > mostrar) {
+            status += L"; e mais " +
+                      std::to_wstring(avisos.size() - mostrar) +
+                      L" aviso(s)";
+        }
+        status += L".";
+    }
+    status += L" Pra usar, aperte Adicionar instrumento: a categoria e "
+              L"o " +
+              paraWide(resultado.nome) +
+              L" (meu computador) já estão selecionados lá.";
+    SetStatus(status);
+}
+
 void aoTocar() {
     lerInterface();
     if (totalEventos() == 0) {
@@ -1263,19 +2076,32 @@ void aoTocar() {
     if (g_app.projeto.tocarContinuamente) {
         pararReproducao(g_app.reproducao);
         if (!tentarIniciarContinuo()) {
-            SetStatus(L"Com a seleção atual não sobrou nenhum instrumento "
-                      L"audível. Mude a caixa Quais instrumentos tocar ou "
-                      L"marque Tocar este instrumento. O contínuo continua "
-                      L"marcado e começa quando houver som.");
+            if (g_app.cargaEmAndamento) {
+                SetStatus(L"Carregando instrumento... " +
+                          g_app.cargaInstrumentoNome +
+                          L". O contínuo começa sozinho quando ficar "
+                          L"pronto.");
+            } else {
+                SetStatus(L"Com a seleção atual não sobrou nenhum "
+                          L"instrumento audível. Mude a caixa Quais "
+                          L"instrumentos tocar ou marque Tocar este "
+                          L"instrumento. O contínuo continua marcado e "
+                          L"começa quando houver som.");
+            }
         }
         return;
     }
+    // Tocar com instrumento ainda não lido: anuncia carregando,
+    // lê antes de renderizar (sem buraco) e o status final avisa
+    // se algum WAV faltou (som de reserva).
+    const std::wstring avisoCarga = prepararComStatus(g_app.projeto, false);
     const std::vector<float> mixagem =
         renderizar(g_app.projeto, g_app.catalogo, false);
     if (picoMixagem(mixagem) <= 0.0f) {
         SetStatus(L"Com a seleção atual não sobrou nenhum instrumento "
                   L"audível. Mude a caixa Quais instrumentos tocar ou marque "
-                  L"Tocar este instrumento.");
+                  L"Tocar este instrumento." +
+                  avisoCarga);
         return;
     }
     pararReproducao(g_app.previa);
@@ -1283,8 +2109,9 @@ void aoTocar() {
         SetStatus(L"Não consegui abrir a saída de som do Windows.");
         return;
     }
-    SetStatus(L"Tocando " + descricaoSelecao() +
-              L". Aperte Parar para parar." + avisoTeto(false));
+    SetStatus(L"Tocando " + descricaoSelecao() + L". " +
+              fraseDuracaoTotal() +
+              L" Aperte Parar para parar." + avisoTeto(false) + avisoCarga);
 }
 
 void aoExportar() {
@@ -1312,15 +2139,18 @@ void aoExportar() {
     }
     if (mp3 && !terminaCom(caminho, L".mp3")) caminho += L".mp3";
     if (!mp3 && !terminaCom(caminho, L".wav")) caminho += L".wav";
+    // Exportar carrega antes todos os instrumentos do projeto
+    // ainda não lidos, anunciando; sem buraco no arquivo.
+    const std::wstring avisoCarga = prepararComStatus(g_app.projeto, true);
     std::wstring erro;
     if (!exportarArquivo(g_app.projeto, g_app.catalogo, caminho, erro)) {
-        SetStatus(erro);
+        SetStatus(erro + avisoCarga);
         return;
     }
     SetStatus(L"Exportado o projeto inteiro, todos os instrumentos "
               L"alinhados, em " +
               std::wstring(mp3 ? L"MP3" : L"WAV") + L" para " + caminho +
-              L"." + avisoTeto(true));
+              L"." + avisoTeto(true) + avisoCarga);
 }
 
 void aoSalvar() {
@@ -1359,19 +2189,55 @@ void aoAbrir() {
     }
     pararReproducao(g_app.reproducao);
     pararReproducao(g_app.previa);
+    g_app.previaPendente = false;
+    g_app.continuoAguardandoCarga = false;
+    g_app.statusAposCarga.clear();
     g_app.projeto = std::move(aberto);
     g_app.painelAdicionarAberto = false;
+    g_app.painelLocalAberto = false;
     g_app.scrollPos = 0;
     reconstruir("adicionar-instrumento");
+    // Instrumento do computador que não está nesta máquina: avisa no
+    // status, sem crashar; ele toca com som de reserva até o pack
+    // ser adicionado de novo com o mesmo nome.
+    std::wstring avisoLocal;
+    const std::vector<std::string> ausentes =
+        instrumentosLocaisAusentes(g_app.projeto, g_app.catalogo);
+    if (!ausentes.empty()) {
+        avisoLocal = L"Aviso: este projeto usa instrumento(s) do seu "
+                     L"computador que não está(ão) nesta máquina: ";
+        for (std::size_t i = 0; i < ausentes.size(); ++i) {
+            if (i > 0) avisoLocal += L", ";
+            avisoLocal += paraWide(ausentes[i]);
+        }
+        avisoLocal +=
+            L". Ele(s) toca(m) com som de reserva até você adicionar o "
+            L"pack de novo pelo botão Adicionar instrumento do meu "
+            L"computador, com o mesmo nome. ";
+    }
     if (g_app.projeto.instrumentos.empty()) {
-        SetStatus(kStatusVazio);
+        SetStatus(std::wstring(kStatusVazio) + L" " + fraseDuracaoTotal());
     } else if (g_app.projeto.tocarContinuamente &&
                tentarIniciarContinuo()) {
-        // O status já anunciou o contínuo.
-    } else {
-        SetStatus(L"Projeto aberto com " +
+        if (!avisoLocal.empty()) {
+            SetStatus(avisoLocal + L"Tocando continuamente " +
+                      descricaoSelecao() + L". " + fraseDuracaoTotal());
+        }
+        // Sem aviso, o status já anunciou o contínuo com a duração.
+    } else if (g_app.cargaEmAndamento) {
+        // Contínuo do projeto aberto esperando o instrumento
+        // carregar: começa sozinho quando ficar pronto.
+        SetStatus(avisoLocal + L"Projeto aberto com " +
                   std::to_wstring(g_app.projeto.instrumentos.size()) +
-                  L" instrumento(s). Aperte Tocar para ouvir.");
+                  L" instrumento(s). Carregando instrumento... " +
+                  g_app.cargaInstrumentoNome +
+                  L". O contínuo começa quando ficar pronto. " +
+                  fraseDuracaoTotal());
+    } else {
+        SetStatus(avisoLocal + L"Projeto aberto com " +
+                  std::to_wstring(g_app.projeto.instrumentos.size()) +
+                  L" instrumento(s). " + fraseDuracaoTotal() +
+                  L" Aperte Tocar para ouvir.");
     }
 }
 
@@ -1398,8 +2264,20 @@ void aoConfirmarAdicionar() {
     agendarAtualizacaoContinua();
     SetStatus(nomeExibicao(indice) + L" adicionado. Aperte " +
               (categoria == "bateria"
-                   ? L"Adicionar batida para colocar a primeira batida."
-                   : L"Adicionar nota para colocar a primeira nota."));
+                   ? L"Adicionar batida para colocar a primeira batida. "
+                   : L"Adicionar nota para colocar a primeira nota. ") +
+              fraseDuracaoTotal());
+    // Adicionou ao projeto: já carrega os WAVs na thread, sem
+    // travar, pra primeira nota/batida sair sem espera. Anuncia
+    // carregando e, ao terminar, pronto.
+    if (iniciarCargaAssincrona(instrumento.instrumentoId, true)) {
+        g_app.statusAposCarga =
+            L"Instrumento " + nomeExibicao(indice) + L" pronto. Aperte " +
+            (categoria == "bateria"
+                 ? L"Adicionar batida para colocar a primeira batida. "
+                 : L"Adicionar nota para colocar a primeira nota. ") +
+            fraseDuracaoTotal();
+    }
 }
 
 void aoAdicionarEvento(int instrumento) {
@@ -1413,25 +2291,33 @@ void aoAdicionarEvento(int instrumento) {
     const bool bateria = inst.categoria == "bateria";
     // A nota ou batida nova começa onde a última deste instrumento
     // termina, pra ir montando em sequência sem sobrepor sem querer.
-    int inicio = 0;
+    long long inicio = 0;
     for (const Evento& existente : inst.eventos) {
-        const int fim = existente.inicioMs +
-                        (std::max(1, existente.repeticoes) - 1) *
-                            existente.intervaloMs +
-                        existente.duracaoMs;
+        // Conta em 64 bits: com valores sem limite, o fim pode
+        // passar do inteiro de 32 bits sem transbordar a conta.
+        const long long fim =
+            static_cast<long long>(existente.inicioMs) +
+            (std::max(1, existente.repeticoes) - 1LL) *
+                existente.intervaloMs +
+            existente.duracaoMs;
         inicio = std::max(inicio, fim);
     }
+    inicio = std::min<long long>(inicio, 2147483647LL);
     Evento evento;
-    evento.inicioMs = inicio;
+    evento.inicioMs = static_cast<int>(inicio);
     evento.duracaoMs = bateria ? 400 : 500;
     evento.repeticoes = 1;
     evento.intervaloMs = 500;
     if (bateria) {
         const std::vector<PecaUi> pecas = pecasDoInstrumento(inst);
         evento.pecaId = pecas.empty() ? "bumbo" : pecas[0].id;
-        evento.midi = 36;
+        evento.midi = pecas.empty() ? 36 : pecas[0].midiBase;
     } else {
-        evento.midi = 60;
+        // dó 4, ou a nota mais perto dele dentro da extensão deste
+        // instrumento (kalimba, por exemplo, começa acima).
+        const InstrumentoDef* def = g_app.catalogo.porId(inst.instrumentoId);
+        evento.midi = def ? notaInicialNaExtensao(extensaoNotas(*def), 60)
+                          : 60;
     }
     inst.eventos.push_back(evento);
     const int indice = static_cast<int>(inst.eventos.size()) - 1;
@@ -1441,7 +2327,8 @@ void aoAdicionarEvento(int instrumento) {
               std::to_wstring(indice + 1) + L" adicionada ao " +
               nomeExibicao(instrumento) + L", começando em " +
               std::to_wstring(inicio) +
-              L" milissegundos. Já dá para apertar Tocar para ouvir.");
+              L" milissegundos. Já dá para apertar Tocar para ouvir. " +
+              fraseDuracaoTotal());
     agendarAtualizacaoContinua();
     previaEvento(instrumento, indice);
 }
@@ -1456,11 +2343,12 @@ void aoRemoverEvento(int instrumento, int evento) {
         g_app.projeto.instrumentos[static_cast<std::size_t>(instrumento)];
     if (evento < 0 || evento >= static_cast<int>(inst.eventos.size())) return;
     const bool bateria = inst.categoria == "bateria";
+    g_app.previaPendente = false; // índices mudam com a remoção
     inst.eventos.erase(inst.eventos.begin() + evento);
     reconstruir(chaveInst(instrumento, "adicionar-evento"));
     agendarAtualizacaoContinua();
     SetStatus(std::wstring(bateria ? L"Batida removida do " : L"Nota removida do ") +
-              nomeExibicao(instrumento) + L".");
+              nomeExibicao(instrumento) + L". " + fraseDuracaoTotal());
 }
 
 void aoRemoverInstrumento(int instrumento) {
@@ -1470,6 +2358,8 @@ void aoRemoverInstrumento(int instrumento) {
         return;
     }
     const std::wstring nome = nomeExibicao(instrumento);
+    g_app.previaPendente = false; // índices mudam com a remoção
+    g_app.statusAposCarga.clear();
     g_app.projeto.instrumentos.erase(g_app.projeto.instrumentos.begin() +
                                      instrumento);
     if (g_app.projeto.modo == ModoSelecao::SomenteUm) {
@@ -1483,9 +2373,9 @@ void aoRemoverInstrumento(int instrumento) {
     reconstruir("adicionar-instrumento");
     agendarAtualizacaoContinua();
     if (g_app.projeto.instrumentos.empty()) {
-        SetStatus(kStatusVazio);
+        SetStatus(std::wstring(kStatusVazio) + L" " + fraseDuracaoTotal());
     } else {
-        SetStatus(nome + L" removido.");
+        SetStatus(nome + L" removido. " + fraseDuracaoTotal());
     }
 }
 
@@ -1541,28 +2431,115 @@ std::wstring textoRotuloControle(const Controle& controle) {
     return L"";
 }
 
-void atualizarRotuloEPar(Controle& controle, bool veioDoEdit) {
+// Texto do campo de edição ao lado do deslizador: número exato nos
+// valores numéricos; nome da nota em português no de nota.
+std::wstring textoValorEdit(const Controle& controle) {
+    const int valor = valorModeloControle(controle);
+    if (controle.tipo == TipoControle::TrackNota ||
+        controle.tipo == TipoControle::EditNota) {
+        return paraWide(nomeNota(valor));
+    }
+    return std::to_wstring(valor);
+}
+
+bool ehDeslizador(const Controle& controle) {
+    return controle.tipo == TipoControle::TrackVolume ||
+           controle.tipo == TipoControle::TrackNota ||
+           controle.tipo == TipoControle::TrackCampo;
+}
+
+// Aplica a faixa atual do controle no deslizador do Windows,
+// mantendo a posição no valor exato do modelo.
+void aplicarFaixaNoTrack(Controle& track) {
+    const int valor = valorModeloControle(track);
+    SendMessageW(track.hwnd, TBM_SETRANGEMIN, FALSE, track.faixa.minimo);
+    SendMessageW(track.hwnd, TBM_SETRANGEMAX, TRUE, track.faixa.maximo);
+    SendMessageW(track.hwnd, TBM_SETPOS, TRUE, valor);
+}
+
+// Deslizador sem limite: expande a faixa antes de o valor encostar
+// na ponta (setas) ou pra incluir o valor digitado além dela. O
+// valor nunca é cortado; quem anda é a faixa. A primeira expansão
+// de cada controle fica pendente pra anunciar no status ao fim do
+// arrasto ou ao sair do campo, sem tagarelar a cada passo.
+void expandirFaixaSePreciso(Controle& track) {
+    if (!track.semLimite) return;
+    const int valor = valorModeloControle(track);
+    if (expandirFaixaDeslizante(track.faixa, valor, track.margemExpansao,
+                                track.passoExpansao)) {
+        aplicarFaixaNoTrack(track);
+        if (!track.expansaoJaAnunciada) {
+            track.expansaoPendenteAnuncio = true;
+        }
+    }
+}
+
+// expandirFaixa=false só durante o arrasto do mouse: expandir no
+// meio do arrasto mudaria o mapeamento posição->valor e o valor
+// pularia; ao soltar (TB_ENDTRACK) a faixa expande.
+void atualizarRotuloEPar(Controle& controle, bool veioDoEdit,
+                         bool expandirFaixa = true) {
     const std::wstring rotulo = textoRotuloControle(controle);
     if (controle.rotulo) SetWindowTextW(controle.rotulo, rotulo.c_str());
     const int valor = valorModeloControle(controle);
     g_app.sincronizando = true;
-    if (controle.tipo == TipoControle::TrackVolume ||
-        controle.tipo == TipoControle::TrackNota ||
-        controle.tipo == TipoControle::TrackCampo) {
+    if (ehDeslizador(controle)) {
         SetWindowTextW(controle.hwnd, rotulo.c_str());
+        if (expandirFaixa) expandirFaixaSePreciso(controle);
         if (controle.par) {
-            SetWindowTextW(controle.par, std::to_wstring(valor).c_str());
+            SetWindowTextW(controle.par, textoValorEdit(controle).c_str());
         }
     } else if (controle.par) {
         SetWindowTextW(controle.par, rotulo.c_str());
-        SendMessageW(controle.par, TBM_SETPOS, TRUE, valor);
+        if (Controle* track = controlePorHwnd(controle.par)) {
+            // Digitou além da faixa: ela expande pra acompanhar,
+            // nunca corta o valor digitado.
+            expandirFaixaSePreciso(*track);
+            SendMessageW(controle.par, TBM_SETPOS, TRUE, valor);
+        }
         if (!veioDoEdit) {
-            SetWindowTextW(controle.hwnd, std::to_wstring(valor).c_str());
+            SetWindowTextW(controle.hwnd, textoValorEdit(controle).c_str());
         }
     } else if (!veioDoEdit) {
-        SetWindowTextW(controle.hwnd, std::to_wstring(valor).c_str());
+        SetWindowTextW(controle.hwnd, textoValorEdit(controle).c_str());
     }
     g_app.sincronizando = false;
+}
+
+// Ao fim do arrasto ou ao sair do campo: anuncia a duração nova se
+// ela mudou e, na primeira vez que a faixa deste deslizador
+// expandiu, avisa que ele não tem limite. Uma frase só, pra um
+// anúncio não apagar o outro.
+void anunciarExpansaoEDuracao(Controle& controle) {
+    Controle* track = ehDeslizador(controle)
+                          ? &controle
+                          : (controle.par ? controlePorHwnd(controle.par)
+                                          : nullptr);
+    const bool anunciarExpansao =
+        track && track->expansaoPendenteAnuncio &&
+        !track->expansaoJaAnunciada;
+    atualizarLinhaDuracao();
+    const int atual = duracaoTotalAtual();
+    const bool duracaoMudou =
+        !g_app.duracaoAnunciadaValida || atual != g_app.duracaoAnunciada;
+    if (!anunciarExpansao) {
+        if (duracaoMudou) anunciarDuracaoSeMudou();
+        return;
+    }
+    track->expansaoPendenteAnuncio = false;
+    track->expansaoJaAnunciada = true;
+    std::wstring frase =
+        L"Esse deslizador não tem limite: a faixa expandiu pra "
+        L"acompanhar o valor. " +
+        textoRotuloControle(controle) +
+        L". Pode continuar subindo ou descendo à vontade; o campo "
+        L"ao lado guarda o valor exato.";
+    if (duracaoMudou) {
+        g_app.duracaoAnunciada = atual;
+        g_app.duracaoAnunciadaValida = true;
+        frase += L" " + fraseDuracaoTotal();
+    }
+    SetStatus(frase);
 }
 
 void aoMudarComboCategoria(Controle& controle) {
@@ -1610,6 +2587,7 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             if (notificacao != BN_CLICKED) return;
             lerInterface();
             g_app.painelAdicionarAberto = true;
+            g_app.painelLocalAberto = false;
             reconstruir("categoria");
             SetStatus(L"Escolha a categoria e o instrumento ou variação, "
                       L"depois aperte Confirmar adicionar instrumento.");
@@ -1625,6 +2603,62 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             return;
         case TipoControle::BotaoConfirmarAdicionar:
             if (notificacao == BN_CLICKED) aoConfirmarAdicionar();
+            return;
+        case TipoControle::BotaoAdicionarLocal:
+            if (notificacao != BN_CLICKED) return;
+            lerInterface();
+            g_app.painelLocalAberto = true;
+            g_app.painelAdicionarAberto = false;
+            reconstruir("nome-local");
+            SetStatus(L"Adicionar instrumento do meu computador: dê um "
+                      L"nome, escolha a categoria e a nota base, escolha "
+                      L"os arquivos WAV do seu pack e aperte Confirmar "
+                      L"adicionar instrumento do meu computador. Os "
+                      L"arquivos ficam só neste computador.");
+            return;
+        case TipoControle::BotaoCancelarLocal:
+            if (notificacao != BN_CLICKED) return;
+            lerInterface();
+            g_app.painelLocalAberto = false;
+            reconstruir("adicionar-local");
+            SetStatus(L"Adicionar instrumento do meu computador "
+                      L"cancelado. Nada foi copiado.");
+            return;
+        case TipoControle::BotaoEscolherArquivosLocais:
+            if (notificacao == BN_CLICKED) aoEscolherArquivosLocais();
+            return;
+        case TipoControle::BotaoEscolherPastaLocal:
+            if (notificacao == BN_CLICKED) aoEscolherPastaLocal();
+            return;
+        case TipoControle::BotaoConfirmarLocal:
+            if (notificacao == BN_CLICKED) aoConfirmarLocal();
+            return;
+        case TipoControle::ComboCategoriaLocal: {
+            if (notificacao != CBN_SELCHANGE) return;
+            const int categoriaAntes = g_app.categoriaLocal;
+            lerInterface(); // guarda nome, nota base e a categoria nova
+            if (g_app.categoriaLocal != categoriaAntes) {
+                // Nota base padrão de cada categoria: dó 4 no
+                // melódico, dó 2 (36) nas peças com nota da bateria.
+                g_app.notaBaseLocal = g_app.categoriaLocal == 1 ? 36 : 60;
+            }
+            reconstruir("categoria-local");
+            SetStatus(g_app.categoriaLocal == 1
+                          ? L"Categoria Bateria (kit): cada arquivo WAV "
+                            L"vira uma peça, com o nome vindo do "
+                            L"arquivo. Timbal e 808 ganham nota, "
+                            L"começando na nota base de 36 (dó 2), que "
+                            L"você pode mudar no campo seguinte."
+                          : L"Categoria Melódico: cada arquivo WAV vira "
+                            L"uma nota. Nota no nome do arquivo é "
+                            L"detectada sozinha; sem nota no nome, vale "
+                            L"a nota base de 60 (dó 4), que você pode "
+                            L"mudar no campo seguinte.");
+            return;
+        }
+        case TipoControle::EditNomeLocal:
+        case TipoControle::EditNotaBaseLocal:
+            // Lidos ao confirmar ou reconstruir; nada a fazer por tecla.
             return;
         case TipoControle::BotaoAdicionarEvento:
             if (notificacao == BN_CLICKED) {
@@ -1662,15 +2696,20 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             pararReproducao(g_app.previa);
             KillTimer(g_app.window, kTimerContinuo);
             g_app.mixagemPendentePronta = false;
+            g_app.previaPendente = false;
+            g_app.continuoAguardandoCarga = false;
+            g_app.statusAposCarga.clear();
             {
                 const bool continuo = g_app.projeto.tocarContinuamente;
                 g_app.projeto = Projeto();
                 g_app.projeto.tocarContinuamente = continuo;
             }
             g_app.painelAdicionarAberto = false;
+            g_app.painelLocalAberto = false;
             g_app.scrollPos = 0;
             reconstruir("adicionar-instrumento");
-            SetStatus(std::wstring(kStatusVazio) +
+            SetStatus(std::wstring(kStatusVazio) + L" " +
+                      fraseDuracaoTotal() +
                       (g_app.projeto.tocarContinuamente
                            ? L" Tocar continuamente continua marcado e "
                              L"começa sozinho quando houver uma nota ou "
@@ -1682,15 +2721,6 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             lerInterface();
             agendarAtualizacaoContinua();
             return;
-        case TipoControle::CheckSoUmaVez: {
-            if (notificacao != BN_CLICKED) return;
-            const int instrumento = controle->instrumento;
-            const int evento = controle->evento;
-            lerInterface();
-            reconstruir(chaveEv(instrumento, evento, "so-uma-vez"));
-            agendarAtualizacaoContinua();
-            return;
-        }
         case TipoControle::CheckLoop: {
             if (notificacao != BN_CLICKED) return;
             const bool marcado =
@@ -1701,19 +2731,29 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 lerInterface();
                 g_app.projeto.tocarContinuamente = true;
                 if (!tentarIniciarContinuo()) {
-                    SetStatus(
-                        totalEventos() == 0
-                            ? L"Tocar continuamente marcado. Adicione um "
-                              L"instrumento e uma nota ou batida que eu "
-                              L"começo a tocar sozinho."
-                            : L"Tocar continuamente marcado, mas com a "
-                              L"seleção atual não há instrumento audível. "
-                              L"Ele começa sozinho quando houver som.");
+                    if (g_app.cargaEmAndamento) {
+                        SetStatus(L"Tocar continuamente marcado. "
+                                  L"Carregando instrumento... " +
+                                  g_app.cargaInstrumentoNome +
+                                  L". Começo a tocar sozinho quando "
+                                  L"ficar pronto.");
+                    } else {
+                        SetStatus(
+                            totalEventos() == 0
+                                ? L"Tocar continuamente marcado. Adicione "
+                                  L"um instrumento e uma nota ou batida "
+                                  L"que eu começo a tocar sozinho."
+                                : L"Tocar continuamente marcado, mas com "
+                                  L"a seleção atual não há instrumento "
+                                  L"audível. Ele começa sozinho quando "
+                                  L"houver som.");
+                    }
                 }
             } else {
                 pararReproducao(g_app.reproducao);
                 KillTimer(g_app.window, kTimerContinuo);
                 g_app.mixagemPendentePronta = false;
+                g_app.continuoAguardandoCarga = false;
                 SetStatus(L"Parou de tocar continuamente.");
             }
             return;
@@ -1736,7 +2776,37 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             if (notificacao != CBN_SELCHANGE) return;
             const int instrumento = controle->instrumento;
             const int evento = controle->evento;
+            const bool tinhaNota =
+                instrumento >= 0 &&
+                instrumento <
+                    static_cast<int>(g_app.projeto.instrumentos.size()) &&
+                evento >= 0 &&
+                evento < static_cast<int>(
+                             g_app.projeto
+                                 .instrumentos[static_cast<std::size_t>(
+                                     instrumento)]
+                                 .eventos.size()) &&
+                pecaTemNota(
+                    g_app.projeto
+                        .instrumentos[static_cast<std::size_t>(instrumento)],
+                    g_app.projeto
+                        .instrumentos[static_cast<std::size_t>(instrumento)]
+                        .eventos[static_cast<std::size_t>(evento)]
+                        .pecaId);
             lerInterface();
+            // Vindo de peça sem nota pra peça com nota (808/timbal), a
+            // nota começa na notaMidiPadrao do manifesto.
+            if (!tinhaNota) {
+                InstrumentoProjeto& inst =
+                    g_app.projeto
+                        .instrumentos[static_cast<std::size_t>(instrumento)];
+                Evento& ev = inst.eventos[static_cast<std::size_t>(evento)];
+                for (const PecaUi& peca : pecasDoInstrumento(inst)) {
+                    if (peca.id == ev.pecaId && peca.temNota) {
+                        ev.midi = peca.midiBase;
+                    }
+                }
+            }
             // A peça nova pode ter ou não nota: reconstrói pra mostrar
             // ou esconder o deslizador de nota, foco de volta na peça.
             reconstruir(chaveEv(instrumento, evento, "peca"));
@@ -1757,8 +2827,61 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
         case TipoControle::ComboFormato:
             if (notificacao == CBN_SELCHANGE) lerInterface();
             return;
+        case TipoControle::EditNota: {
+            if (g_app.sincronizando) return;
+            wchar_t texto[128] = {};
+            GetWindowTextW(controle->hwnd, texto, 128);
+            int valor = 0;
+            const bool leu = analisarNotaDigitada(paraUtf8(texto), valor);
+            const FaixaDeslizante extensao =
+                extensaoNotaEvento(controle->instrumento, controle->evento);
+            const bool dentro = leu && valor >= extensao.minimo &&
+                                valor <= extensao.maximo;
+            if (notificacao == EN_CHANGE) {
+                // Digitando: só aplica nota legível dentro da
+                // extensão; o campo continua com o texto dele até
+                // sair, aí normaliza pro nome em português.
+                if (dentro && valor != valorModeloControle(*controle)) {
+                    aplicarValorControle(*controle, valor);
+                    atualizarRotuloEPar(*controle, true);
+                    atualizarLinhaDuracao();
+                    agendarAtualizacaoContinua();
+                    previaEvento(controle->instrumento, controle->evento);
+                }
+            } else if (notificacao == EN_KILLFOCUS) {
+                if (dentro) {
+                    aplicarValorControle(*controle, valor);
+                }
+                atualizarRotuloEPar(*controle, false);
+                agendarAtualizacaoContinua();
+                if (!leu) {
+                    SetStatus(
+                        L"Não entendi essa nota, então mantive " +
+                        paraWide(nomeNota(valorModeloControle(*controle))) +
+                        L". Digite o nome com a oitava, como dó "
+                        L"sustenido 4, ou o número MIDI, como 61. A "
+                        L"extensão deste instrumento vai de " +
+                        paraWide(nomeNota(extensao.minimo)) + L" até " +
+                        paraWide(nomeNota(extensao.maximo)) + L".");
+                } else if (!dentro) {
+                    SetStatus(
+                        paraWide(nomeNota(valor)) +
+                        L" está fora da extensão deste instrumento, que "
+                        L"vai de " +
+                        paraWide(nomeNota(extensao.minimo)) + L" até " +
+                        paraWide(nomeNota(extensao.maximo)) +
+                        L". Mantive " +
+                        paraWide(nomeNota(valorModeloControle(*controle))) +
+                        L"; o deslizador de nota escolhe dentro da "
+                        L"extensão, do grave ao agudo.");
+                } else {
+                    anunciarDuracaoSeMudou();
+                }
+                previaEvento(controle->instrumento, controle->evento);
+            }
+            return;
+        }
         case TipoControle::EditVolume:
-        case TipoControle::EditNota:
         case TipoControle::EditCampo: {
             if (g_app.sincronizando) return;
             if (notificacao == EN_CHANGE) {
@@ -1766,17 +2889,29 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 if (lerInteiroEdit(controle->hwnd, valor)) {
                     aplicarValorControle(*controle, valor);
                     atualizarRotuloEPar(*controle, true);
+                    atualizarLinhaDuracao();
                     agendarAtualizacaoContinua();
                 }
             } else if (notificacao == EN_KILLFOCUS) {
                 int valor = 0;
-                if (lerInteiroEdit(controle->hwnd, valor)) {
+                const bool leu = lerInteiroEdit(controle->hwnd, valor);
+                if (leu) {
                     aplicarValorControle(*controle, valor);
                 }
                 atualizarRotuloEPar(*controle, false);
                 agendarAtualizacaoContinua();
-                if (controle->tipo == TipoControle::EditNota) {
-                    previaEvento(controle->instrumento, controle->evento);
+                if (!leu) {
+                    // Nada de corrigir em silêncio: avisa e mantém o
+                    // valor que já estava.
+                    SetStatus(
+                        L"Não entendi esse valor, então mantive " +
+                        textoRotuloControle(*controle) +
+                        L". Digite um número inteiro, negativo também "
+                        L"vale, sem limite: digitar além expande a "
+                        L"faixa do deslizador.");
+                    sincronizarDuracaoAnunciada();
+                } else {
+                    anunciarExpansaoEDuracao(*controle);
                 }
             }
             return;
@@ -1786,14 +2921,24 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
     }
 }
 
-void aoDeslizador(HWND hwnd) {
+void aoDeslizador(HWND hwnd, int codigo) {
     Controle* controle = controlePorHwnd(hwnd);
     if (!controle || g_app.construindo || g_app.sincronizando) return;
     const int valor =
         static_cast<int>(SendMessageW(hwnd, TBM_GETPOS, 0, 0));
     aplicarValorControle(*controle, valor);
-    atualizarRotuloEPar(*controle, false);
+    // Sincroniza campo e rótulo e, nos sem limite, expande a faixa
+    // antes de encostar na ponta: a próxima seta nunca bate em
+    // parede. No de nota, a faixa é a extensão do instrumento.
+    atualizarRotuloEPar(*controle, false, codigo != TB_THUMBTRACK);
     EnsureVisible(hwnd);
+    atualizarLinhaDuracao();
+    const bool teclado = codigo == TB_LINEUP || codigo == TB_LINEDOWN ||
+                         codigo == TB_PAGEUP || codigo == TB_PAGEDOWN;
+    if (codigo == TB_ENDTRACK ||
+        (teclado && controle->expansaoPendenteAnuncio)) {
+        anunciarExpansaoEDuracao(*controle);
+    }
     agendarAtualizacaoContinua();
     // Prévia sonora de um em um ao mover o deslizador de nota.
     if (controle->tipo == TipoControle::TrackNota &&
@@ -1896,7 +3041,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                      GET_WHEEL_DELTA_WPARAM(wParam) / 2);
             return 0;
         case WM_HSCROLL:
-            aoDeslizador(reinterpret_cast<HWND>(lParam));
+            aoDeslizador(reinterpret_cast<HWND>(lParam), LOWORD(wParam));
             return 0;
         case WM_COMMAND:
             aoComando(wParam, lParam);
@@ -1907,7 +3052,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         case MM_WOM_DONE:
             aoFimDeBuffer(lParam);
             return 0;
+        case kMensagemCargaPronta:
+            aoCargaPronta();
+            return 0;
         case WM_CLOSE:
+            aguardarCarga();
             pararReproducao(g_app.reproducao);
             pararReproducao(g_app.previa);
             DestroyWindow(window);
@@ -1921,9 +3070,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
 }
 
 void carregarCatalogoApp() {
-    const std::wstring pasta = localizarInstrumentos();
-    carregarCatalogo(paraUtf8(pasta), g_app.catalogo,
-                     g_app.avisosCatalogo);
+    // Só manifestos (fábrica + locais): nenhum WAV na abertura nem
+    // na recarga depois de importar pack local. Espera uma carga
+    // em andamento antes de trocar o catálogo debaixo dela.
+    aguardarCarga();
+    g_app.avisosCatalogo.clear();
+    carregarCatalogos(paraUtf8(localizarInstrumentos()),
+                      paraUtf8(pastaInstrumentosLocais()), g_app.catalogo,
+                      g_app.avisosCatalogo);
 }
 
 // CLI sem abrir janela, pro CI: lista o catálogo e exporta o projeto
@@ -1941,10 +3095,11 @@ int executarCli(const std::vector<std::wstring>& argumentos) {
         std::printf("Instrumentos encontrados: %zu\n",
                     g_app.catalogo.instrumentos.size());
         for (const InstrumentoDef& def : g_app.catalogo.instrumentos) {
-            std::printf("- %s | %s | %s | %zu notas | %zu pecas\n",
+            std::printf("- %s | %s | %s | %s | %zu notas | %zu pecas\n",
                         def.id.c_str(), def.nome.c_str(),
-                        def.categoria.c_str(), def.notas.size(),
-                        def.pecas.size());
+                        def.categoria.c_str(),
+                        def.local ? "meu computador" : "fabrica",
+                        def.notas.size(), def.pecas.size());
         }
         for (const std::string& aviso : g_app.avisosCatalogo) {
             std::fprintf(stderr, "aviso: %s\n", aviso.c_str());
@@ -1959,10 +3114,14 @@ int executarCli(const std::vector<std::wstring>& argumentos) {
             return 2;
         }
         std::wstring erro;
+        std::vector<std::string> avisosCarga;
         if (!exportarArquivo(criarProjetoTesteInterno(), g_app.catalogo,
-                             argumentos[2], erro)) {
+                             argumentos[2], erro, &avisosCarga)) {
             std::fprintf(stderr, "%s\n", paraUtf8(erro).c_str());
             return 1;
+        }
+        for (const std::string& aviso : avisosCarga) {
+            std::fprintf(stderr, "aviso: %s\n", aviso.c_str());
         }
         std::printf("Exportado: %s\n", paraUtf8(argumentos[2]).c_str());
         return 0;
@@ -2041,6 +3200,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
             }
         }
     }
+    aguardarCarga();
     pararReproducao(g_app.reproducao);
     pararReproducao(g_app.previa);
     if (g_app.font) DeleteObject(g_app.font);

@@ -1,8 +1,9 @@
 # Build do Criar Música — Beat no Windows: compila com MSVC (runtime
 # estático), roda os testes do núcleo, compila o LAME 3.100 oficial
 # (fonte com SHA-256 pinado) no MSYS2/MinGW estático, monta o zip com
-# exe + lame.exe + instrumentos/ + licenças, valida a exportação MP3
-# pelo CLI e sobe o artifact. Em tag v*, cria a Release com o zip.
+# exe + lame.exe + instrumentos/ + INSTRUMENTOS.md (créditos) +
+# licenças, valida a exportação MP3 pelo CLI e sobe o artifact. Em
+# tag v*, cria a Release com o zip.
 name: Build
 
 on:
@@ -83,11 +84,32 @@ jobs:
           New-Item -ItemType Directory -Force dist/CriarMusicaBeat | Out-Null
           Copy-Item build/Release/CriarMusicaBeat.exe dist/CriarMusicaBeat/
           Copy-Item lame.exe dist/CriarMusicaBeat/
-          if (Test-Path instrumentos) {
-            Copy-Item instrumentos dist/CriarMusicaBeat/ -Recurse
-          } else {
-            Write-Warning "Pasta instrumentos/ ainda não existe no repo; zip vai sem ela (o app usa síntese de reserva)."
-            New-Item -ItemType Directory -Force dist/CriarMusicaBeat/instrumentos | Out-Null
+          # A pasta instrumentos/ completa é obrigatória no zip: sem
+          # ela o aplicativo abriria só com síntese de reserva. Se
+          # faltar ou estiver vazia, o build falha em vez de gerar
+          # um zip incompleto.
+          if (-not (Test-Path instrumentos)) {
+            throw "Pasta instrumentos/ não existe no repo; zip não pode sair sem ela."
+          }
+          $manifestos = Get-ChildItem instrumentos -Recurse -Filter instrumento.json
+          if ($manifestos.Count -eq 0) {
+            throw "Pasta instrumentos/ sem nenhum instrumento.json; zip não pode sair assim."
+          }
+          Copy-Item instrumentos dist/CriarMusicaBeat/ -Recurse
+          Write-Host "Instrumentos no zip: $($manifestos.Count) manifestos."
+          # Créditos/licenças dos instrumentos (inclusive os CC-BY
+          # obrigatórios) vão dentro do zip, ao lado do executável:
+          # sem o INSTRUMENTOS.md o zip não sai.
+          if (-not (Test-Path INSTRUMENTOS.md)) {
+            throw "INSTRUMENTOS.md não existe no repo; zip não pode sair sem os créditos dos instrumentos."
+          }
+          Copy-Item INSTRUMENTOS.md dist/CriarMusicaBeat/
+          # Instrumentos do computador do João (pack próprio, ex.:
+          # arrochadeira comprada) são de uso pessoal e NUNCA vão pro
+          # zip distribuído: só instrumentos/ de fábrica entra. Se a
+          # pasta instrumentos-locais/ aparecer no dist, o build falha.
+          if (Test-Path dist/CriarMusicaBeat/instrumentos-locais) {
+            throw "instrumentos-locais/ apareceu no dist; pack pessoal nunca vai pro zip."
           }
           New-Item -ItemType Directory -Force dist/CriarMusicaBeat/licencas | Out-Null
           Copy-Item lame-3.100/COPYING dist/CriarMusicaBeat/licencas/LICENCA-LAME.txt
@@ -98,16 +120,109 @@ jobs:
           O aplicativo abre vazio: aperte Adicionar instrumento para começar.
           Todos os tempos são milissegundos diretos.
 
+          A abertura é rápida mesmo com o catálogo grande: o aplicativo
+          lê só a lista de instrumentos e carrega os sons de cada um
+          quando você adiciona, ouve a prévia, toca ou exporta. Se o
+          primeiro carregamento demorar, a linha de status avisa
+          "Carregando instrumento..." e depois que ficou pronto.
+
           Exportar grava sempre o projeto inteiro, todos os instrumentos
           alinhados, em MP3 (ou WAV, se você escolher o formato).
+
+          A linha Duração total do projeto mostra o tamanho do beat em
+          milissegundos: é o último som que termina, e é esse ciclo que
+          o Tocar continuamente repete.
+
+          Tem um pack seu (por exemplo, de arrochadeira)? Aperte
+          Adicionar instrumento do meu computador, dê um nome, escolha
+          a categoria e os arquivos WAV. Eles são copiados pra pasta
+          instrumentos-locais ao lado do aplicativo e ficam só neste
+          computador: não vão pro repositório nem pra este zip. Pack
+          comprado é de uso pessoal, não redistribua os arquivos.
+
+          Créditos dos instrumentos
+          -------------------------
+
+          Os instrumentos da pasta instrumentos usam samples de licença
+          livre. A fonte, a licença e o endereço de cada instrumento
+          estão no arquivo INSTRUMENTOS.md, ao lado do executável
+          neste zip (e no instrumento.json de cada instrumento).
+
+          Créditos obrigatórios (CC-BY):
+          - Pianos elétricos Wurlitzer EP200, Yamaha CP80 e Hohner
+            Pianet T: gravados por Greg Sullivan (Greg Sullivan
+            E-Pianos), CC BY 3.0.
+            https://github.com/sfzinstruments/GregSullivan.E-Pianos
+          - Coro (vozes reais): epic-choir, de thepok, obra derivada
+            do VocalSet (Wilkins, Seetharaman, Wahl e Pardo, 2018),
+            CC BY 4.0.
+            https://github.com/thepok/epic-choir
+            https://doi.org/10.5281/zenodo.1442513
 
           O arquivo lame.exe ao lado do aplicativo é o codificador MP3
           LAME 3.100, distribuído sob a licença LGPL (texto em
           licencas/LICENCA-LAME.txt). Fonte oficial:
           https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+
+          Não precisa instalar nada: o executável e o lame.exe são
+          estáticos, sem DLL de runtime. É só extrair o zip e abrir
+          o CriarMusicaBeat.exe, mantendo o lame.exe e a pasta
+          instrumentos ao lado dele, dentro da mesma pasta.
           "@ | Out-File -FilePath dist/CriarMusicaBeat/LEIA-ME.txt -Encoding utf8
-          Compress-Archive -Path dist/CriarMusicaBeat/* -DestinationPath $nomeZip -Force
+          # Pasta única na raiz do zip (CriarMusicaBeat/), simples de
+          # navegar e extrair: exe, lame.exe, LEIA-ME.txt,
+          # INSTRUMENTOS.md, licencas/ e instrumentos/ completa,
+          # tudo dentro dela. Sem instrumentos-locais/.
+          Compress-Archive -Path dist/CriarMusicaBeat -DestinationPath $nomeZip -Force
           Get-Item $nomeZip | Select-Object Name, Length
+
+      - name: Conferir o conteúdo do zip (estrutura e instrumentos)
+        shell: pwsh
+        run: |
+          python -c @"
+          import os, sys, zipfile
+          nome = os.environ['NOME_ZIP']
+          with zipfile.ZipFile(nome) as z:
+              entradas = z.namelist()
+          print(f'Conteudo de {nome} ({len(entradas)} entradas):')
+          for entrada in entradas:
+              print(' -', entrada)
+          obrigatorios = [
+              'CriarMusicaBeat/CriarMusicaBeat.exe',
+              'CriarMusicaBeat/lame.exe',
+              'CriarMusicaBeat/LEIA-ME.txt',
+              'CriarMusicaBeat/INSTRUMENTOS.md',
+              'CriarMusicaBeat/licencas/LICENCA-LAME.txt',
+          ]
+          for obrigatorio in obrigatorios:
+              if obrigatorio not in entradas:
+                  sys.exit(f'Falta no zip: {obrigatorio}')
+          with zipfile.ZipFile(nome) as z:
+              leia_me = z.read('CriarMusicaBeat/LEIA-ME.txt').decode('utf-8-sig')
+          for credito in ['Greg Sullivan', 'epic-choir', 'VocalSet',
+                          'INSTRUMENTOS.md']:
+              if credito not in leia_me:
+                  sys.exit(f'LEIA-ME.txt sem o credito obrigatorio: {credito}')
+          print('Creditos CC-BY conferidos no LEIA-ME.txt (Greg Sullivan, epic-choir/VocalSet) com apontamento pro INSTRUMENTOS.md.')
+          manifestos = [e for e in entradas
+                        if e.startswith('CriarMusicaBeat/instrumentos/')
+                        and e.endswith('/instrumento.json')]
+          wavs = [e for e in entradas
+                  if e.startswith('CriarMusicaBeat/instrumentos/')
+                  and e.lower().endswith('.wav')]
+          print(f'Manifestos de instrumento no zip: {len(manifestos)}')
+          print(f'Arquivos WAV de instrumento no zip: {len(wavs)}')
+          if not manifestos or not wavs:
+              sys.exit('Zip sem instrumentos completos (manifesto ou WAV faltando).')
+          locais = [e for e in entradas if 'instrumentos-locais' in e]
+          if locais:
+              sys.exit(f'Instrumento local/pessoal no zip, proibido: {locais}')
+          fora = [e for e in entradas if not e.startswith('CriarMusicaBeat/')]
+          if fora:
+              sys.exit(f'Entradas fora da pasta unica CriarMusicaBeat/: {fora}')
+          print('Estrutura do zip conferida: pasta unica CriarMusicaBeat/ com exe, lame.exe, LEIA-ME, INSTRUMENTOS.md, licencas e instrumentos completos, sem instrumentos-locais.')
+          "@
+          if ($LASTEXITCODE -ne 0) { throw "Conferência do conteúdo do zip falhou." }
 
       - name: Validar o CLI (listar instrumentos e exportar MP3 de teste)
         shell: pwsh
