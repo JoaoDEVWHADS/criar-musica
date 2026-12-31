@@ -1564,11 +1564,12 @@ std::vector<int> iniciosDoEvento(const Evento& evento) {
 
 namespace {
 
-// Fim bruto de um instrumento, sem teto e sem enrolar no ciclo: o
-// maior fim entre os eventos finitos dele (começo + (repetições-1)
-// × intervalo + duração, duração pelo valor absoluto). Evento com
-// repetições zero/negativa (sem parar) não tem fim próprio: ele
-// preenche o ciclo que os outros definem.
+// Fim bruto de um instrumento, sem teto: o maior fim entre os
+// eventos dele (começo + (repetições-1) × intervalo + duração,
+// duração pelo valor absoluto). Evento sem parar (repetições
+// zero/negativa) conta o fim da primeira volta dele (começo +
+// duração): é onde a música dele termina pra duração total, e
+// nenhum outro evento encolhe isso.
 struct FimBrutoInstrumento {
     long long fim = 0;
     bool temFinito = false;
@@ -1578,41 +1579,35 @@ struct FimBrutoInstrumento {
 FimBrutoInstrumento fimBrutoInstrumento(const InstrumentoProjeto& instrumento) {
     FimBrutoInstrumento resultado;
     for (const Evento& evento : instrumento.eventos) {
-        if (evento.repeticoes <= 0) {
-            resultado.temSemParar = true;
-            continue;
-        }
+        if (evento.repeticoes <= 0) resultado.temSemParar = true;
         resultado.temFinito = true;
         const long long duracao =
             std::llabs(static_cast<long long>(evento.duracaoMs));
         const long long ultimoInicio =
-            static_cast<long long>(evento.inicioMs) +
-            static_cast<long long>(evento.repeticoes - 1) *
-                evento.intervaloMs;
+            evento.repeticoes <= 0
+                ? static_cast<long long>(evento.inicioMs)
+                : static_cast<long long>(evento.inicioMs) +
+                      static_cast<long long>(evento.repeticoes - 1) *
+                          evento.intervaloMs;
         const long long maiorInicio =
             std::max(static_cast<long long>(evento.inicioMs), ultimoInicio);
-        // Começo negativo enrola pro fim: ele sozinho define um
-        // ciclo do tamanho da própria duração.
+        // Começo negativo enrola pro fim: o fim dele é pelo menos
+        // a própria duração.
         resultado.fim =
             std::max(resultado.fim, std::max(maiorInicio + duracao, duracao));
     }
     return resultado;
 }
 
-// Duração do ciclo sem o teto interno. Evento com repetições
-// zero/negativa (sem parar) não define o ciclo; se nenhum evento
-// finito definir, o ciclo padrão é 8000 ms.
+// Duração total sem o teto interno: o maior fim entre os eventos
+// de todos os instrumentos. Sem ciclo padrão e sem ciclo único:
+// cada evento tem sua volta no contínuo, e a duração total é só
+// onde a música termina.
 long long duracaoCicloBrutaMs(const Projeto& projeto) {
     long long fim = 0;
-    bool temFinito = false;
-    bool temSemParar = false;
     for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
-        const FimBrutoInstrumento bruto = fimBrutoInstrumento(instrumento);
-        fim = std::max(fim, bruto.fim);
-        temFinito = temFinito || bruto.temFinito;
-        temSemParar = temSemParar || bruto.temSemParar;
+        fim = std::max(fim, fimBrutoInstrumento(instrumento).fim);
     }
-    if (!temFinito && temSemParar) return 8000;
     return fim;
 }
 
@@ -1630,19 +1625,9 @@ int duracaoProjetoMs(const Projeto& projeto) {
     return static_cast<int>(std::min<long long>(bruta, kMaxCicloMs));
 }
 
-bool duracaoEhCicloPadrao(const Projeto& projeto) {
-    bool temFinito = false;
-    bool temSemParar = false;
-    for (const InstrumentoProjeto& instrumento : projeto.instrumentos) {
-        for (const Evento& evento : instrumento.eventos) {
-            if (evento.repeticoes <= 0) {
-                temSemParar = true;
-            } else {
-                temFinito = true;
-            }
-        }
-    }
-    return temSemParar && !temFinito;
+bool duracaoEhCicloPadrao(const Projeto&) {
+    // Não existe mais ciclo padrão: cada evento tem sua volta.
+    return false;
 }
 
 bool duracaoAtingiuTeto(const Projeto& projeto) {
@@ -1682,34 +1667,9 @@ int fimInstrumentoMs(const Projeto& projeto, std::size_t indice) {
     if (indice >= projeto.instrumentos.size()) return 0;
     const InstrumentoProjeto& instrumento = projeto.instrumentos[indice];
     if (instrumento.eventos.empty()) return 0;
-    const int cicloMs = duracaoProjetoMs(projeto);
-    if (cicloMs <= 0) return 0;
-    const FimBrutoInstrumento bruto = fimBrutoInstrumento(instrumento);
-    if (bruto.temSemParar) {
-        // Repetição sem parar preenche o ciclo inteiro: termina
-        // junto com o projeto (ciclo padrão de 8000 ms quando
-        // nenhum evento finito define o tamanho).
-        return cicloMs;
-    }
-    // Fim onde o som realmente termina dentro do ciclo: cada
-    // repetição na posição enrolada (começo negativo e intervalo
-    // negativo enrolam), mais a duração, sem passar do fim do
-    // ciclo. No caso comum isto é o maior fim bruto do instrumento;
-    // o fim bruto limitado ao ciclo entra como piso pra duração
-    // zero começando no fim do ciclo não enrolar pra 0, e pra valor
-    // absurdo no teto mostrar o fim do ciclo real, igual à linha
-    // da duração total.
-    long long fim = std::min<long long>(bruto.fim, cicloMs);
-    for (const Evento& evento : instrumento.eventos) {
-        const long long duracao =
-            std::llabs(static_cast<long long>(evento.duracaoMs));
-        if (duracao >= cicloMs) return cicloMs;
-        for (const int inicio : iniciosNoCiclo(evento, cicloMs)) {
-            fim = std::max(fim, static_cast<long long>(inicio) + duracao);
-            if (fim >= cicloMs) return cicloMs;
-        }
-    }
-    return static_cast<int>(std::min<long long>(fim, cicloMs));
+    const long long fim = fimBrutoInstrumento(instrumento).fim;
+    if (fim <= 0) return 0;
+    return static_cast<int>(std::min<long long>(fim, kMaxCicloMs));
 }
 
 std::string fraseFimInstrumento(const Projeto& projeto, std::size_t indice) {
@@ -1723,12 +1683,12 @@ std::string fraseFimInstrumento(const Projeto& projeto, std::size_t indice) {
     const FimBrutoInstrumento bruto =
         fimBrutoInstrumento(projeto.instrumentos[indice]);
     if (bruto.temSemParar) {
-        frase += " Tem repetição sem parar, então preenche o ciclo "
-                 "inteiro e termina junto com o projeto.";
+        frase += " Tem repetição sem parar, na volta independente "
+                 "dela; o fim mostrado é o da primeira volta.";
     }
     if (bruto.fim > kMaxCicloMs) {
         frase += " Um valor muito grande bateu no teto interno de "
-                 "segurança; o fim mostrado é o do ciclo real.";
+                 "segurança; o fim mostrado é o teto.";
     }
     return frase;
 }
@@ -1736,13 +1696,9 @@ std::string fraseFimInstrumento(const Projeto& projeto, std::size_t indice) {
 std::string fraseDuracaoTotalProjeto(const Projeto& projeto) {
     std::string frase = "Duração total do projeto: " +
                         fraseTerminaEmMs(duracaoProjetoMs(projeto)) + ".";
-    if (duracaoEhCicloPadrao(projeto)) {
-        frase += " É o ciclo padrão, porque há repetição sem parar e "
-                 "nenhum outro som define o tamanho.";
-    }
     if (duracaoAtingiuTeto(projeto)) {
         frase += " Um valor muito grande bateu no teto interno de "
-                 "segurança; o ciclo real é esse número.";
+                 "segurança; a duração mostrada é o teto.";
     }
     return frase;
 }
@@ -1755,9 +1711,10 @@ std::string textoLinhaDuracaoProjeto(const Projeto& projeto) {
                "nota ou batida.";
     }
     return fraseDuracaoTotalProjeto(projeto) +
-           " É o tamanho do ciclo que repete no Tocar continuamente, "
-           "definido pelo último som que termina (começo, repetições, "
-           "intervalo e duração de cada nota ou batida).";
+           " É onde a música termina, definido pelo último som que "
+           "termina (começo, repetições, intervalo e duração de cada "
+           "nota ou batida). No Tocar continuamente, cada nota ou "
+           "batida tem sua volta independente, no seu próprio tempo.";
 }
 
 std::vector<int> iniciosNoCiclo(const Evento& evento, int cicloMs) {
@@ -1775,15 +1732,162 @@ std::vector<int> iniciosNoCiclo(const Evento& evento, int cicloMs) {
         }
         return posicoes;
     }
-    // Repetições zero/negativa: sem parar até preencher o ciclo.
-    // Passo mínimo audível de 10 ms quando o intervalo não ajuda.
-    const int passo = evento.intervaloMs > 0 ? evento.intervaloMs : 10;
-    const int primeiro = enrolarNoCiclo(evento.inicioMs, cicloMs) % passo;
-    for (int pos = primeiro; pos < cicloMs; pos += passo) {
-        posicoes.push_back(pos);
+    // Repetições zero/negativa: sem parar até o fim do projeto
+    // (exportação/tocar uma vez), no passo do próprio evento.
+    // Passo mínimo audível de 10 ms quando o intervalo é zero;
+    // intervalo negativo anda no mesmo passo, em valor absoluto.
+    const long long passo = evento.intervaloMs != 0
+                                ? std::llabs(static_cast<long long>(
+                                      evento.intervaloMs))
+                                : 10;
+    long long primeiro = evento.inicioMs;
+    if (primeiro < 0) primeiro = enrolarNoCiclo(primeiro, cicloMs);
+    for (long long pos = primeiro; pos < cicloMs; pos += passo) {
+        posicoes.push_back(static_cast<int>(pos));
         if (static_cast<int>(posicoes.size()) > kMaxEventosExpandidos) break;
     }
     return posicoes;
+}
+
+VoltaEvento voltaDoEvento(const Evento& evento) {
+    VoltaEvento volta;
+    const long long duracao =
+        std::llabs(static_cast<long long>(evento.duracaoMs));
+    if (evento.repeticoes <= 0) {
+        volta.semParar = true;
+        volta.passoMs = evento.intervaloMs != 0
+                            ? std::llabs(static_cast<long long>(
+                                  evento.intervaloMs))
+                            : 10;
+        volta.voltaMs = volta.passoMs;
+        return volta;
+    }
+    const long long ultimoInicio =
+        static_cast<long long>(evento.inicioMs) +
+        static_cast<long long>(evento.repeticoes - 1) * evento.intervaloMs;
+    const long long maiorInicio =
+        std::max(static_cast<long long>(evento.inicioMs), ultimoInicio);
+    volta.voltaMs = std::max<long long>(1, std::max(maiorInicio + duracao,
+                                                    duracao));
+    volta.passoMs = volta.voltaMs;
+    return volta;
+}
+
+namespace {
+
+// Menor k tal que base + k*passo >= limite (passo > 0), sem
+// transbordar com valores enormes.
+long long primeiroK(long long base, long long passo, long long limite) {
+    if (base >= limite) {
+        // Anda pra trás até passar do limite, se der.
+        const long long atras = (base - limite) / passo;
+        return -atras;
+    }
+    const long long falta = limite - base;
+    return (falta + passo - 1) / passo;
+}
+
+} // namespace
+
+std::vector<long long> iniciosEventoNaJanela(const Evento& evento,
+                                             long long inicioJanelaMs,
+                                             long long fimJanelaMs) {
+    std::vector<long long> inicios;
+    if (fimJanelaMs <= inicioJanelaMs) return inicios;
+    const long long duracao =
+        std::max<long long>(1, std::llabs(static_cast<long long>(
+                                   evento.duracaoMs)));
+    // Ocorrência cruza a janela se começa antes do fim dela e
+    // termina depois do começo dela.
+    const long long menorInicio = inicioJanelaMs - duracao;
+    const VoltaEvento volta = voltaDoEvento(evento);
+    if (volta.semParar) {
+        const long long passo = std::max<long long>(1, volta.passoMs);
+        long long k = primeiroK(evento.inicioMs, passo, menorInicio + 1);
+        for (;; ++k) {
+            // k foi calculado pra cair perto da janela: o produto
+            // cabe em 64 bits.
+            const long long inicio = evento.inicioMs + k * passo;
+            if (inicio >= fimJanelaMs) break;
+            if (inicio > menorInicio) {
+                inicios.push_back(inicio);
+                if (static_cast<int>(inicios.size()) >
+                    kMaxEventosExpandidos) {
+                    break;
+                }
+            }
+        }
+        return inicios;
+    }
+    // Finito: a sequência inteira repete a cada volta dele. As
+    // posições dentro da volta são os inícios brutos enrolados na
+    // volta (começo negativo/intervalo negativo enrolam nela).
+    const long long voltaMs = std::max<long long>(1, volta.voltaMs);
+    const int repeticoes =
+        std::min(evento.repeticoes, kMaxEventosExpandidos + 1);
+    std::vector<long long> posicoes;
+    posicoes.reserve(static_cast<std::size_t>(repeticoes));
+    for (int i = 0; i < repeticoes; ++i) {
+        const long long bruto =
+            static_cast<long long>(evento.inicioMs) +
+            static_cast<long long>(i) * evento.intervaloMs;
+        long long resto = bruto % voltaMs;
+        if (resto < 0) resto += voltaMs;
+        posicoes.push_back(resto);
+    }
+    // Voltas que cruzam a janela: da volta anterior ao começo até
+    // a volta do fim, no máximo algumas (a janela do fluxo é
+    // curta; janela enorme é limitada pelo teto de ocorrências).
+    const long long primeiraVolta =
+        (menorInicio - voltaMs) / voltaMs - 1;
+    for (long long v = primeiraVolta;; ++v) {
+        const long long base = v * voltaMs; // perto da janela: cabe
+        if (base >= fimJanelaMs) break;
+        for (const long long posicao : posicoes) {
+            const long long inicio = base + posicao;
+            if (inicio > menorInicio && inicio < fimJanelaMs) {
+                inicios.push_back(inicio);
+                if (static_cast<int>(inicios.size()) >
+                    kMaxEventosExpandidos) {
+                    return inicios;
+                }
+            }
+        }
+    }
+    std::sort(inicios.begin(), inicios.end());
+    return inicios;
+}
+
+EstimativaRenderizacao estimarRenderizacao(const Projeto& projeto,
+                                           long long janelaMs,
+                                           bool exportacaoInteira) {
+    EstimativaRenderizacao estimativa;
+    const long long janela = std::max<long long>(0, janelaMs);
+    for (std::size_t i = 0; i < projeto.instrumentos.size(); ++i) {
+        if (!exportacaoInteira && !instrumentoAudivel(projeto, i)) continue;
+        for (const Evento& evento : projeto.instrumentos[i].eventos) {
+            const std::vector<long long> inicios =
+                iniciosEventoNaJanela(evento, 0, std::max<long long>(1, janela));
+            estimativa.ocorrencias +=
+                static_cast<long long>(inicios.size());
+            const long long duracao =
+                std::min<long long>(
+                    std::llabs(static_cast<long long>(evento.duracaoMs)),
+                    std::max<long long>(1, janela));
+            const long long quadrosPorOcorrencia =
+                std::min<long long>(duracao, kMaxCicloMs) * kSampleRate /
+                1000;
+            estimativa.quadrosSomados +=
+                static_cast<long long>(inicios.size()) *
+                quadrosPorOcorrencia;
+            if (estimativa.ocorrencias > kMaxEventosExpandidos ||
+                estimativa.quadrosSomados > 400000000LL) {
+                estimativa.atingiuTeto = true;
+            }
+        }
+    }
+    if (duracaoAtingiuTeto(projeto)) estimativa.atingiuTeto = true;
+    return estimativa;
 }
 
 int contagemEventosExpandidos(const Projeto& projeto,
@@ -2007,7 +2111,9 @@ Amostra sintetizarMelodico(const std::string& tipo, int midi, int duracaoMs,
     Amostra amostra;
     amostra.taxa = kSampleRate;
     amostra.canais = 1;
-    const int quadros = std::max(1, duracaoMs) * kSampleRate / 1000;
+    const int quadros = static_cast<int>(
+        std::min<long long>(60000, std::max(1, duracaoMs)) *
+        kSampleRate / 1000);
     amostra.dados.assign(static_cast<std::size_t>(quadros), 0.0f);
     const double freq = frequenciaMidi(midi);
     const bool orgao = contem(tipo, "orgao") || contem(tipo, "organ");
@@ -2070,7 +2176,9 @@ Amostra sintetizarPeca(const std::string& pecaId, int midi, int duracaoMs) {
     Amostra amostra;
     amostra.taxa = kSampleRate;
     amostra.canais = 1;
-    const int quadros = std::max(1, duracaoMs) * kSampleRate / 1000;
+    const int quadros = static_cast<int>(
+        std::min<long long>(60000, std::max(1, duracaoMs)) *
+        kSampleRate / 1000);
     amostra.dados.assign(static_cast<std::size_t>(quadros), 0.0f);
     Ruido ruido;
     float ruidoAnterior = 0.0f;
@@ -2244,20 +2352,29 @@ FonteEvento fonteDoEvento(const InstrumentoProjeto& instrumento,
     return fonte;
 }
 
-void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
-                 int cicloMs,
-                 const InstrumentoProjeto& instrumento, const Evento& evento,
-                 const Catalogo& catalogo, int& orcamentoEventos) {
-    if (orcamentoEventos <= 0 || quadrosCiclo == 0) return;
+// Soma as ocorrências de um evento numa janela da linha do tempo.
+// ocorrencias são os inícios absolutos (ms) que cruzam a janela;
+// cada instância é cortada na janela (instância que começou antes
+// entra no meio, com o envelope dela). orcamentoQuadros é o teto de
+// trabalho da renderização inteira: valor enorme (duração de
+// 90000 ms repetindo a cada 1 ms, por exemplo) nunca trava nem
+// fecha o aplicativo — quando o orçamento acaba, as instâncias
+// mais antigas são as descartadas e o som continua.
+void somarEventoJanela(std::vector<float>& mixagem,
+                       long long janelaInicioMs,
+                       std::size_t quadrosJanela,
+                       const InstrumentoProjeto& instrumento,
+                       const Evento& evento, const Catalogo& catalogo,
+                       const std::vector<long long>& ocorrencias,
+                       long long& orcamentoQuadros) {
+    if (orcamentoQuadros <= 0 || quadrosJanela == 0 ||
+        ocorrencias.empty()) {
+        return;
+    }
     const FonteEvento fonte = fonteDoEvento(instrumento, evento, catalogo);
-    // Reserva sintetizada mora dentro da fonte (que foi movida no
-    // retorno): quem manda é ela quando existe; senão, o ponteiro
-    // pro sample em cache.
     const Amostra& amostraFonte =
         fonte.reserva.vazia() ? *fonte.amostra : fonte.reserva;
     if (amostraFonte.vazia()) return;
-    // Volume negativo inverte a fase; acima de 100 também vale. A
-    // normalização no fim segura o pico sem mudar o valor digitado.
     const double ganho = (instrumento.volume / 100.0) *
                          (instrumento.categoria == "bateria" ? 0.85 : 0.7);
     if (ganho == 0.0) return;
@@ -2266,69 +2383,97 @@ void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
     if (!std::isfinite(passo) || passo <= 0.0) return;
     const std::size_t quadrosFonte = amostraFonte.quadros();
     const int canaisFonte = amostraFonte.canais;
-    // Duração negativa toca ao contrário pela duração absoluta.
     const bool reverso = evento.duracaoMs < 0;
     const long long duracaoAbsMs =
         std::llabs(static_cast<long long>(evento.duracaoMs));
-    std::size_t quadrosSaida = static_cast<std::size_t>(
-        std::max<long long>(1, duracaoAbsMs) * kSampleRate / 1000);
-    // Teto de engenharia: uma instância não passa de um ciclo.
-    quadrosSaida = std::min(quadrosSaida, quadrosCiclo);
+    const long long quadrosInstancia = std::max<long long>(
+        1, duracaoAbsMs * kSampleRate / 1000);
     const std::size_t quadrosAtaque =
         static_cast<std::size_t>(0.003 * kSampleRate);
     const std::size_t quadrosRelease =
         static_cast<std::size_t>(0.06 * kSampleRate);
-    for (const int inicioMs : iniciosNoCiclo(evento, cicloMs)) {
-        if (orcamentoEventos <= 0) return;
-        --orcamentoEventos;
-        const std::size_t inicioQuadro = static_cast<std::size_t>(
-            inicioMs * kSampleRate / 1000);
-        double posicao = reverso
-                             ? static_cast<double>(quadrosFonte - 1)
-                             : 0.0; // em quadros da fonte
-        for (std::size_t i = 0; i < quadrosSaida; ++i) {
-            if (!reverso && posicao >= static_cast<double>(quadrosFonte)) {
-                if (fonte.loopFim > fonte.loopInicio) {
-                    posicao = static_cast<double>(fonte.loopInicio) +
-                              std::fmod(posicao - static_cast<double>(fonte.loopFim),
-                                        static_cast<double>(fonte.loopFim -
-                                                            fonte.loopInicio));
-                } else {
-                    break; // sample acabou antes da duração: silêncio
-                }
+    // Teto de instâncias por evento e por janela: as mais recentes
+    // mandam (ta-ta-ta denso continua soando, sem travar).
+    const std::size_t kMaxInstanciasJanela = 8192;
+    const std::size_t primeira =
+        ocorrencias.size() > kMaxInstanciasJanela
+            ? ocorrencias.size() - kMaxInstanciasJanela
+            : 0;
+    for (std::size_t indiceOcorrencia = primeira;
+         indiceOcorrencia < ocorrencias.size(); ++indiceOcorrencia) {
+        if (orcamentoQuadros <= 0) return;
+        const long long inicioMs = ocorrencias[indiceOcorrencia];
+        // Trecho da instância dentro da janela, em quadros dela.
+        const long long deslocamentoMs = janelaInicioMs - inicioMs;
+        long long iInicio = 0;
+        if (deslocamentoMs > 0) {
+            iInicio = deslocamentoMs * kSampleRate / 1000;
+        }
+        long long iFim = quadrosInstancia;
+        const long long fimJanelaMs =
+            janelaInicioMs +
+            static_cast<long long>(quadrosJanela * 1000 / kSampleRate) + 1;
+        const long long ateFimJanelaMs = fimJanelaMs - inicioMs;
+        if (ateFimJanelaMs >= 0) {
+            iFim = std::min(iFim, ateFimJanelaMs * kSampleRate / 1000 + 1);
+        }
+        if (iFim <= iInicio) continue;
+        // Sem loop de sustentação, a instância acaba quando o
+        // sample acaba: não anda quadro a quadro até a duração.
+        if (!reverso && fonte.loopFim <= fonte.loopInicio) {
+            const long long quadrosAteFimSample = static_cast<long long>(
+                static_cast<double>(quadrosFonte) / passo) + 1;
+            iFim = std::min(iFim, quadrosAteFimSample);
+            if (iFim <= iInicio) continue;
+        }
+        if (reverso) {
+            const long long quadrosAteFimSample = static_cast<long long>(
+                static_cast<double>(quadrosFonte) / passo) + 1;
+            iFim = std::min(iFim, quadrosAteFimSample);
+            if (iFim <= iInicio) continue;
+        }
+        orcamentoQuadros -= (iFim - iInicio);
+        const long long inicioQuadroJanela =
+            (inicioMs - janelaInicioMs) * kSampleRate / 1000;
+        for (long long i = iInicio; i < iFim; ++i) {
+            const long long destinoQuadro = inicioQuadroJanela + i;
+            if (destinoQuadro < 0 ||
+                destinoQuadro >= static_cast<long long>(quadrosJanela)) {
+                continue;
             }
+            double posicao = reverso
+                                 ? static_cast<double>(quadrosFonte - 1) -
+                                       static_cast<double>(i) * passo
+                                 : static_cast<double>(i) * passo;
             if (!reverso && fonte.loopFim > fonte.loopInicio &&
                 posicao >= static_cast<double>(fonte.loopFim)) {
+                const double tamanhoLoop = static_cast<double>(
+                    fonte.loopFim - fonte.loopInicio);
                 posicao = static_cast<double>(fonte.loopInicio) +
-                          std::fmod(posicao - static_cast<double>(fonte.loopFim),
-                                    static_cast<double>(fonte.loopFim -
-                                                        fonte.loopInicio));
+                          std::fmod(posicao -
+                                        static_cast<double>(fonte.loopFim),
+                                    tamanhoLoop);
             }
-            if (reverso && posicao < 0.0) break;
-            const std::size_t indice = static_cast<std::size_t>(
-                std::max(0.0, std::min(posicao,
-                                       static_cast<double>(quadrosFonte - 1))));
-            const double fracao =
-                std::max(0.0, std::min(1.0, posicao - static_cast<double>(indice)));
+            if (posicao < 0.0 ||
+                posicao >= static_cast<double>(quadrosFonte)) {
+                continue;
+            }
+            const std::size_t indice = static_cast<std::size_t>(posicao);
+            const double fracao = posicao - static_cast<double>(indice);
             const std::size_t proximo =
                 std::min(indice + 1, quadrosFonte - 1);
-            // Envelope: ataque curto e release curto no fim da duração,
-            // pra cortar sem clicar.
             double envelope = 1.0;
-            if (i < quadrosAtaque) {
+            if (i < static_cast<long long>(quadrosAtaque)) {
                 envelope = static_cast<double>(i) /
                            static_cast<double>(quadrosAtaque);
             }
-            const std::size_t restantes = quadrosSaida - i;
-            if (restantes < quadrosRelease) {
-                envelope *= static_cast<double>(restantes) /
+            const long long restantes = quadrosInstancia - i;
+            if (restantes < static_cast<long long>(quadrosRelease)) {
+                envelope *= static_cast<double>(std::max<long long>(0, restantes)) /
                             static_cast<double>(quadrosRelease);
             }
-            // O que passa do fim do ciclo enrola pro começo, pra
-            // batida presa no fim continuar no loop sem corte.
-            const std::size_t destinoQuadro =
-                (inicioQuadro + i) % quadrosCiclo;
-            const std::size_t destino = destinoQuadro * 2;
+            const std::size_t destino =
+                static_cast<std::size_t>(destinoQuadro) * 2;
             for (int canal = 0; canal < 2; ++canal) {
                 const int canalFonte = canaisFonte == 1 ? 0 : canal;
                 const float a = amostraFonte.dados[indice * canaisFonte +
@@ -2339,42 +2484,73 @@ void somarEvento(std::vector<float>& mixagem, std::size_t quadrosCiclo,
                 mixagem[destino + canal] +=
                     static_cast<float>(valor * ganho * envelope);
             }
-            posicao += reverso ? -passo : passo;
         }
     }
 }
 
 } // namespace
 
-std::vector<float> renderizar(const Projeto& projeto, const Catalogo& catalogo,
-                              bool exportacaoInteira,
-                              std::vector<std::string>* avisosCarga) {
-    // Preguiçoso, mas antes de renderizar: tocar/contínuo/exportar
-    // com instrumento ainda não lido carrega agora, sem buraco no
-    // áudio; já em cache, não relê disco (ciclo do contínuo).
+std::vector<float> renderizarJanela(const Projeto& projeto,
+                                    const Catalogo& catalogo,
+                                    long long inicioMs,
+                                    long long duracaoJanelaMs,
+                                    std::vector<std::string>* avisosCarga) {
     const std::vector<std::string> avisos =
-        prepararInstrumentosDoProjeto(catalogo, projeto, exportacaoInteira);
+        prepararInstrumentosDoProjeto(catalogo, projeto, false);
     if (avisosCarga) {
         avisosCarga->insert(avisosCarga->end(), avisos.begin(), avisos.end());
     }
-    const int cicloMs = duracaoProjetoMs(projeto);
-    const std::size_t quadrosCiclo = static_cast<std::size_t>(
-        cicloMs * kSampleRate / 1000);
-    // Cauda de 250 ms depois do ciclo, pra cauda do som respirar.
-    const std::size_t quadros = quadrosCiclo +
-                                static_cast<std::size_t>(250 * kSampleRate /
-                                                         1000);
+    const long long janelaMs =
+        std::max<long long>(0, std::min<long long>(duracaoJanelaMs, 60000));
+    const std::size_t quadrosJanela =
+        static_cast<std::size_t>(janelaMs * kSampleRate / 1000);
+    std::vector<float> mixagem(quadrosJanela * 2, 0.0f);
+    if (quadrosJanela == 0) return mixagem;
+    // Orçamento de trabalho do pedaço: mesmo com valor absurdo, um
+    // pedaço de 250 ms termina rápido e o fluxo nunca trava.
+    long long orcamentoQuadros = 80000000LL;
+    for (std::size_t i = 0; i < projeto.instrumentos.size(); ++i) {
+        if (!instrumentoAudivel(projeto, i)) continue;
+        const InstrumentoProjeto& instrumento = projeto.instrumentos[i];
+        for (const Evento& evento : instrumento.eventos) {
+            const std::vector<long long> ocorrencias =
+                iniciosEventoNaJanela(evento, inicioMs,
+                                      inicioMs + janelaMs);
+            somarEventoJanela(mixagem, inicioMs, quadrosJanela, instrumento,
+                              evento, catalogo, ocorrencias,
+                              orcamentoQuadros);
+        }
+    }
+    return mixagem;
+}
+
+std::vector<float> renderizar(const Projeto& projeto, const Catalogo& catalogo,
+                              bool exportacaoInteira,
+                              std::vector<std::string>* avisosCarga) {
+    const std::vector<std::string> avisos = prepararInstrumentosDoProjeto(
+        catalogo, projeto, exportacaoInteira);
+    if (avisosCarga) {
+        avisosCarga->insert(avisosCarga->end(), avisos.begin(), avisos.end());
+    }
+    const int totalMs = duracaoProjetoMs(projeto);
+    // Cauda de 250 ms depois do fim, pra cauda do som respirar.
+    const std::size_t quadros = static_cast<std::size_t>(
+        (static_cast<long long>(totalMs) + 250) * kSampleRate / 1000);
     std::vector<float> mixagem(quadros * 2, 0.0f);
+    long long orcamentoQuadros = 400000000LL;
     int orcamentoEventos = kMaxEventosExpandidos;
     for (std::size_t i = 0; i < projeto.instrumentos.size(); ++i) {
-        // Exportar é sempre o projeto inteiro: seleção de audição e
-        // caixas "Tocar este instrumento" só valem pra ouvir no app.
         if (!exportacaoInteira && !instrumentoAudivel(projeto, i)) continue;
         const InstrumentoProjeto& instrumento = projeto.instrumentos[i];
         for (const Evento& evento : instrumento.eventos) {
-            somarEvento(mixagem, quadrosCiclo, cicloMs, instrumento, evento,
-                        catalogo,
-                        orcamentoEventos);
+            if (orcamentoEventos <= 0) break;
+            std::vector<long long> ocorrencias;
+            for (const int posicao : iniciosNoCiclo(evento, totalMs)) {
+                ocorrencias.push_back(posicao);
+            }
+            orcamentoEventos -= static_cast<int>(ocorrencias.size());
+            somarEventoJanela(mixagem, 0, quadros, instrumento, evento,
+                              catalogo, ocorrencias, orcamentoQuadros);
         }
     }
     float pico = 0.0f;

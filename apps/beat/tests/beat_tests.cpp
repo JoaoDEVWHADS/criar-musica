@@ -758,8 +758,8 @@ void testarNegativos() {
         instrumento.eventos[0].repeticoes = -3;
         instrumento.eventos[0].intervaloMs = 0;
         projeto.instrumentos.push_back(instrumento);
-        verificar(beat::duracaoProjetoMs(projeto) == 8000,
-                  "sem parar sozinho usa o ciclo padrão de 8000 ms");
+        verificar(beat::duracaoProjetoMs(projeto) == 50,
+                  "sem parar sozinho termina no fim da volta dele");
         verificar(beat::iniciosNoCiclo(instrumento.eventos[0], 8000).size() ==
                       800,
                   "passo mínimo de 10 ms preenche sem travar");
@@ -1393,28 +1393,28 @@ void testarDuracaoTotal() {
     verificar(beat::duracaoProjetoMs(enrolado) == 8000,
               "começo negativo enrolando mantém a duração do ciclo");
 
-    // Repetições sem parar sozinhas: ciclo padrão de 8000, e é esse
-    // o ciclo que renderiza/repete.
+    // Repetições sem parar sozinhas: a duração total é o fim da
+    // volta dela (começo + duração), sem ciclo padrão.
     beat::Projeto semParar;
     beat::InstrumentoProjeto instSemParar =
         instrumentoMelodico("piano", 62, 0, 100);
     instSemParar.eventos[0].repeticoes = 0;
     instSemParar.eventos[0].intervaloMs = 250;
     semParar.instrumentos.push_back(instSemParar);
-    verificar(beat::duracaoProjetoMs(semParar) == 8000 &&
-                  beat::duracaoEhCicloPadrao(semParar),
-              "repetição sem parar sozinha exibe o ciclo padrão de 8000 ms");
+    verificar(beat::duracaoProjetoMs(semParar) == 100 &&
+                  !beat::duracaoEhCicloPadrao(semParar),
+              "repetição sem parar sozinha exibe o fim da volta dela");
     verificar(beat::renderizar(semParar, vazio, true).size() ==
-                  static_cast<std::size_t>((8000 + 250) * beat::kSampleRate /
+                  static_cast<std::size_t>((100 + 250) * beat::kSampleRate /
                                            1000) *
                       2,
-              "ciclo padrão exibido é o ciclo renderizado");
-    // Com um evento finito definindo o tamanho, ele manda.
+              "exportação grava até o fim da volta mais a cauda");
+    // Com outro evento terminando depois, o maior fim manda.
     semParar.instrumentos.push_back(
         instrumentoMelodico("sino", 69, 1500, 500));
     verificar(beat::duracaoProjetoMs(semParar) == 2000 &&
                   !beat::duracaoEhCicloPadrao(semParar),
-              "evento finito define a duração mesmo com repetição sem parar");
+              "maior fim define a duração mesmo com repetição sem parar");
 
     // Duração negativa conta pelo valor absoluto no fim.
     beat::Projeto reverso;
@@ -1486,10 +1486,12 @@ void testarFormatacaoEFimInstrumento() {
               "frase da duração total em 1700 ms");
     verificar(beat::textoLinhaDuracaoProjeto(projeto1700) ==
                   "Duração total do projeto: termina em 1,7 segundos, que "
-                  "é igual a 1700 milissegundos. É o tamanho do ciclo que "
-                  "repete no Tocar continuamente, definido pelo último "
-                  "som que termina (começo, repetições, intervalo e "
-                  "duração de cada nota ou batida).",
+                  "é igual a 1700 milissegundos. É onde a música "
+                  "termina, definido pelo último som que termina "
+                  "(começo, repetições, intervalo e duração de cada "
+                  "nota ou batida). No Tocar continuamente, cada nota "
+                  "ou batida tem sua volta independente, no seu "
+                  "próprio tempo.",
               "linha da duração total em 1700 ms");
     beat::Projeto semParar;
     beat::InstrumentoProjeto instSemParar =
@@ -1498,19 +1500,17 @@ void testarFormatacaoEFimInstrumento() {
     instSemParar.eventos[0].intervaloMs = 250;
     semParar.instrumentos.push_back(instSemParar);
     verificar(beat::fraseDuracaoTotalProjeto(semParar) ==
-                  "Duração total do projeto: termina em 8 segundos, que é "
-                  "igual a 8000 milissegundos. É o ciclo padrão, porque "
-                  "há repetição sem parar e nenhum outro som define o "
-                  "tamanho.",
-              "frase da duração total no ciclo padrão");
+                  "Duração total do projeto: termina em 0,1 segundos, "
+                  "que é igual a 100 milissegundos.",
+              "frase da duração total com repetição sem parar");
     beat::Projeto absurdo;
     absurdo.instrumentos.push_back(
         instrumentoMelodico("piano", 62, 0, 9999999));
     verificar(beat::fraseDuracaoTotalProjeto(absurdo) ==
                   "Duração total do projeto: termina em 600 segundos, que "
                   "é igual a 600000 milissegundos. Um valor muito grande "
-                  "bateu no teto interno de segurança; o ciclo real é "
-                  "esse número.",
+                  "bateu no teto interno de segurança; a duração "
+                  "mostrada é o teto.",
               "frase da duração total no teto interno");
 
     // Fim por instrumento: o maior fim dele, e a duração total é o
@@ -1565,22 +1565,21 @@ void testarFormatacaoEFimInstrumento() {
                   "Ainda não tem nota ou batida neste instrumento.",
               "instrumento sem nota/batida termina em 0");
 
-    // Repetição sem parar: o instrumento preenche o ciclo inteiro e
-    // termina junto com o projeto (ciclo padrão ou o que outro
-    // instrumento definir).
-    verificar(beat::fimInstrumentoMs(semParar, 0) == 8000 &&
+    // Repetição sem parar: o fim do instrumento é o da volta dele;
+    // outro instrumento terminando depois não muda o fim dele.
+    verificar(beat::fimInstrumentoMs(semParar, 0) == 100 &&
                   beat::fraseFimInstrumento(semParar, 0) ==
-                      "termina em 8 segundos, que é igual a 8000 "
-                      "milissegundos. Tem repetição sem parar, então "
-                      "preenche o ciclo inteiro e termina junto com o "
-                      "projeto.",
-              "sem parar sozinho termina no fim do ciclo padrão");
+                      "termina em 0,1 segundos, que é igual a 100 "
+                      "milissegundos. Tem repetição sem parar, na volta "
+                      "independente dela; o fim mostrado é o da "
+                      "primeira volta.",
+              "sem parar sozinho termina no fim da volta dele");
     semParar.instrumentos.push_back(
         instrumentoMelodico("sino", 69, 1500, 500));
-    verificar(beat::fimInstrumentoMs(semParar, 0) == 2000 &&
+    verificar(beat::fimInstrumentoMs(semParar, 0) == 100 &&
                   beat::fimInstrumentoMs(semParar, 1) == 2000 &&
                   beat::duracaoProjetoMs(semParar) == 2000,
-              "sem parar termina junto com o ciclo que o outro define");
+              "outro instrumento não muda o fim do sem parar");
 
     // Começo negativo enrola pro fim do ciclo: -500 + 300 num ciclo
     // de 8000 toca de 7500 a 7800, e é 7800 o fim dele.
@@ -1589,10 +1588,10 @@ void testarFormatacaoEFimInstrumento() {
         instrumentoMelodico("piano", 62, -500, 300));
     enrolado.instrumentos.push_back(
         instrumentoMelodico("sino", 69, 7500, 500));
-    verificar(beat::fimInstrumentoMs(enrolado, 0) == 7800 &&
+    verificar(beat::fimInstrumentoMs(enrolado, 0) == 300 &&
                   beat::fimInstrumentoMs(enrolado, 1) == 8000 &&
                   beat::duracaoProjetoMs(enrolado) == 8000,
-              "começo negativo mostra o fim enrolado no ciclo");
+              "começo negativo mostra o fim da volta dele");
     // Intervalo negativo: o fim é o da primeira repetição.
     beat::Projeto negativo;
     beat::InstrumentoProjeto instNeg =
@@ -1616,13 +1615,12 @@ void testarFormatacaoEFimInstrumento() {
     verificar(beat::fimInstrumentoMs(clique, 0) == 1700 &&
                   beat::duracaoProjetoMs(clique) == 1700,
               "duração zero no fim do ciclo termina ali, não em 0");
-    // Teto interno: o fim mostrado é o do ciclo real, com aviso.
+    // Teto interno: o fim mostrado é o teto, com aviso.
     verificar(beat::fimInstrumentoMs(absurdo, 0) == beat::kMaxCicloMs &&
                   beat::fraseFimInstrumento(absurdo, 0) ==
                       "termina em 600 segundos, que é igual a 600000 "
                       "milissegundos. Um valor muito grande bateu no teto "
-                      "interno de segurança; o fim mostrado é o do ciclo "
-                      "real.",
+                      "interno de segurança; o fim mostrado é o teto.",
               "valor absurdo mostra o fim do ciclo real e avisa o teto");
 }
 
@@ -1788,6 +1786,106 @@ void testarDeslizantesSemLimiteEExtensaoNota() {
     }
 }
 
+void testarVoltasIndependentes() {
+    const beat::Catalogo vazio;
+    // Exemplo do João: batidas de 10000, 8000 e 16000 ms, cada uma
+    // com sua volta independente; a música termina em 16000.
+    beat::Projeto projeto;
+    beat::InstrumentoProjeto kit;
+    kit.instrumentoId = "kit-trap";
+    kit.nome = "kit-trap";
+    kit.categoria = "bateria";
+    kit.volume = 100;
+    for (const int duracao : {10000, 8000, 16000}) {
+        beat::Evento batida;
+        batida.pecaId = "bumbo";
+        batida.inicioMs = 0;
+        batida.duracaoMs = duracao;
+        batida.repeticoes = 1;
+        kit.eventos.push_back(batida);
+    }
+    projeto.instrumentos.push_back(kit);
+    verificar(beat::duracaoProjetoMs(projeto) == 16000,
+              "duração total é o maior fim: 16000 no exemplo dele");
+    verificar(beat::voltaDoEvento(kit.eventos[0]).voltaMs == 10000 &&
+                  beat::voltaDoEvento(kit.eventos[1]).voltaMs == 8000 &&
+                  beat::voltaDoEvento(kit.eventos[2]).voltaMs == 16000,
+              "cada batida tem sua volta: 10000, 8000 e 16000");
+
+    // Duas batidas com voltas diferentes não se pausam: a de 400 ms
+    // entra sem encolher a de 9000 (o caso do log dele).
+    beat::Projeto log;
+    beat::InstrumentoProjeto kitLog = kit;
+    kitLog.eventos.clear();
+    beat::Evento primeira;
+    primeira.pecaId = "hihat-fechado";
+    primeira.inicioMs = 0;
+    primeira.duracaoMs = 9000;
+    primeira.repeticoes = 0;
+    primeira.intervaloMs = 100;
+    beat::Evento segunda;
+    segunda.pecaId = "bumbo";
+    segunda.inicioMs = 0;
+    segunda.duracaoMs = 400;
+    segunda.repeticoes = 1;
+    kitLog.eventos = {primeira, segunda};
+    log.instrumentos.push_back(kitLog);
+    verificar(beat::duracaoProjetoMs(log) == 9000,
+              "batida curta não encolhe a duração da longa");
+    const std::vector<long long> iniciosPrimeira =
+        beat::iniciosEventoNaJanela(primeira, 400, 1400);
+    verificar(iniciosPrimeira.size() >= 10 &&
+                  iniciosPrimeira.front() <= 400,
+              "batida sem parar continua depois do fim da curta");
+    const std::vector<float> janela =
+        beat::renderizarJanela(log, vazio, 5000, 1000);
+    verificar(pico(janela) > 0.0f,
+              "janela em 5000 ms ainda tem a batida longa tocando");
+
+    // Volta finita repete a sequência no tempo dela: nota de 300 ms
+    // em 0 repete em 300, 600... independente de outra de 1000 ms.
+    beat::Evento curta;
+    curta.midi = 62;
+    curta.inicioMs = 0;
+    curta.duracaoMs = 300;
+    curta.repeticoes = 1;
+    verificar(beat::iniciosEventoNaJanela(curta, 290, 950) ==
+                  std::vector<long long>({0, 300, 600, 900}),
+              "volta finita repete a cada 300 ms no tempo dela");
+
+    // Valor enorme não quebra nem trava: duração de 90000 ms
+    // repetindo a cada 1 ms, janela de 250 ms renderiza limitada.
+    beat::Projeto enorme;
+    beat::InstrumentoProjeto kitEnorme = kit;
+    kitEnorme.eventos.clear();
+    beat::Evento absurda;
+    absurda.pecaId = "bumbo";
+    absurda.inicioMs = 0;
+    absurda.duracaoMs = 90000;
+    absurda.repeticoes = 0;
+    absurda.intervaloMs = 1;
+    kitEnorme.eventos = {absurda};
+    enorme.instrumentos.push_back(kitEnorme);
+    const std::vector<float> janelaEnorme =
+        beat::renderizarJanela(enorme, vazio, 0, 250);
+    verificar(janelaEnorme.size() ==
+                      static_cast<std::size_t>(250 * beat::kSampleRate /
+                                               1000) *
+                          2 &&
+                  pico(janelaEnorme) > 0.0f,
+              "valor enorme renderiza a janela sem travar");
+    const beat::EstimativaRenderizacao estimativa =
+        beat::estimarRenderizacao(enorme, 90000, false);
+    verificar(estimativa.ocorrencias > 0 &&
+                  estimativa.quadrosSomados > 0,
+              "estimativa registra o tamanho da operação pesada");
+    verificar(beat::renderizar(log, vazio, true).size() ==
+                  static_cast<std::size_t>((9000 + 250) *
+                                           beat::kSampleRate / 1000) *
+                      2,
+              "exportação grava até o maior fim mais a cauda");
+}
+
 int main() {
     testarAgendamento();
     testarNotasEPitch();
@@ -1808,6 +1906,7 @@ int main() {
     testarProjetoComLocalAusente();
     testarDuracaoTotal();
     testarFormatacaoEFimInstrumento();
+    testarVoltasIndependentes();
     testarDeslizantesSemLimiteEExtensaoNota();
     std::printf("%d testes, %d falhas\n", total, falhas);
     return falhas == 0 ? 0 : 1;

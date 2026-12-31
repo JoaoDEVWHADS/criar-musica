@@ -23,7 +23,7 @@ antes de soar, sem buraco no áudio. Adicionar e prévia carregam sem
 travar a interface; se o primeiro carregamento demorar, o status
 anuncia **"Carregando instrumento..."** e depois que ficou pronto
 (voz do NVDA, sem TTS próprio). Depois de carregado, o instrumento
-fica em cache na memória: prévia e cada ciclo do contínuo não relêem
+fica em cache na memória: prévia e o tocar continuamente não relêem
 o disco. O cache tem teto e descarta o instrumento menos usado
 recentemente **fora do projeto** — instrumento em uso no projeto
 nunca é descartado durante reprodução/exportação. WAV ausente ou
@@ -56,7 +56,7 @@ termina.
 Cada instrumento também tem, em linha própria logo no começo dele,
 o seu próprio fim no mesmo formato — ex.: **"Piano 1: termina em
 1,7 segundos, que é igual a 1700 milissegundos"** — atualizando a
-cada alteração dele (e dos outros, quando o ciclo muda).
+cada alteração dele.
 Instrumento ainda sem nota ou batida termina em 0 segundos, que é
 igual a 0 milissegundos.
 
@@ -67,25 +67,32 @@ termina em 1000 + 3×500 + 300 = 2800 ms; se nenhum outro som passa
 disso, a duração total é 2800 ms — e é o maior fim entre os
 instrumentos.
 
-O número exibido é exatamente o **ciclo que o Tocar continuamente
-repete** (e o ciclo renderizado na exportação, que só acrescenta uma
-cauda de 250 ms depois do fim pra cauda do som respirar). Casos de
-borda, sem divergência entre o exibido e o ciclo real:
+Esse número é **onde a música termina**: o maior fim entre todos os
+eventos. Ele não é um ciclo único mandando em todo mundo. No
+**Tocar continuamente**, **cada nota e cada batida tem sua própria
+volta, no seu próprio tempo** — uma nunca pausa, corta nem encolhe
+a outra. Exemplo: uma batida de 10000 ms, outra de 8000 ms e outra
+de 16000 ms. A de 8000 repete a cada 8000, a de 10000 repete a cada
+10000 e a de 16000 repete a cada 16000, cada uma independente. A
+duração total mostrada é 16000 ms, porque é onde a música termina
+(o maior fim). **Exportar** grava o projeto inteiro alinhado até
+esse fim, mais uma cauda de 250 ms depois pra cauda do som
+respirar. Casos de borda:
 
-- **Repetições 0 ou negativas** (sem parar): se nenhum outro evento
-  define o tamanho, vale o ciclo padrão de **8000 ms** — a linha e o
-  status dizem que é o ciclo padrão. Se outro evento define, ele
-  manda. A linha desse instrumento mostra o fim do ciclo inteiro,
-  porque ele preenche o ciclo e termina junto com o projeto.
-- **Começo negativo**: enrola pro fim do ciclo; a duração continua
-  sendo o ciclo inteiro, e a linha do instrumento mostra o fim já
-  enrolado (começo −500 com duração 300 num ciclo de 8000 termina
-  em 7800 ms).
+- **Repetições 0 ou negativas** (sem parar): repete sem parar no
+  tempo do próprio evento — a volta dele é o intervalo (intervalo
+  zero ou negativo usa passo mínimo de 10 ms). Na duração total,
+  ele conta pelo fim da primeira volta (começo + duração).
+- **Começo negativo**: a volta dele continua sendo a dele; na
+  duração total conta a própria duração, pra música não terminar
+  antes do som dele acabar.
 - **Intervalo negativo**: as repetições andam pra trás, então o fim
   é o da primeira; não alonga o total.
 - **Duração negativa**: conta pelo valor absoluto.
-- Valor absurdo que bate no teto interno de ciclo (600000 ms): o
-  exibido é o teto, que é o ciclo real renderizado, e o status avisa.
+- Valor absurdo que bate no teto interno (600000 ms): o exibido é o
+  teto e o status avisa; o valor digitado continua intacto. O
+  contínuo é gerado em pedaços de 250 ms, então valor enorme
+  (90000 ms e além) nunca fecha nem trava o aplicativo.
 
 Anúncio no NVDA: as linhas de duração e de fim de cada instrumento
 mudam a cada alteração, mas o status **não tagarela a cada tecla**.
@@ -130,8 +137,9 @@ Há dois tipos de deslizador, e eles não se misturam:
 - **Repetições** é quantas vezes a nota/batida toca, personalizável
   em cada nota e em cada batida, com deslizador sem limite e campo
   ao lado: **1 toca uma única vez**, 4 toca quatro vezes com o
-  intervalo definido entre elas, 0 ou negativo repete até preencher
-  o ciclo. Não há caixa separada pra isso — quem manda é o número.
+  intervalo definido entre elas, 0 ou negativo repete sem parar no
+  tempo da própria nota ou batida. Não há caixa separada pra isso —
+  quem manda é o número.
 - Cada instrumento tem caixa **Tocar este instrumento**, volume
   (deslizador sem limite + campo, acima de 100 vale e negativo
   inverte a fase) e botões de remover instrumento/nota/batida.
@@ -139,12 +147,13 @@ Há dois tipos de deslizador, e eles não se misturam:
   somente os selecionados ou somente um instrumento específico (as
   opções acompanham os instrumentos do projeto). Isso só vale para
   ouvir dentro do aplicativo.
-- **Tocar** e **Parar**. Caixa **Tocar continuamente**: marcada, toca
-  em loop respeitando a seleção e cada alteração (adicionar, remover,
-  mudar nota, ms, duração, repetições, intervalo, volume ou peça)
-  entra no próximo ciclo, sem voltar no player. Desmarcar para; o
-  botão Parar também para e desmarca a caixa. O status anuncia
-  tocando continuamente/parado.
+- **Tocar** e **Parar**. Caixa **Tocar continuamente**: marcada,
+  toca respeitando a seleção, com **cada nota e cada batida na sua
+  volta independente** (uma nunca pausa a outra), e cada alteração
+  (adicionar, remover, mudar nota, ms, duração, repetições,
+  intervalo, volume ou peça) vale imediatamente, sem voltar no
+  player. Desmarcar para; o botão Parar também para e desmarca a
+  caixa. O status anuncia tocando continuamente/parado.
 - **Exportar**: grava **sempre o projeto inteiro**, todos os
   instrumentos alinhados, em MP3 (padrão) ou WAV — a seleção de
   audição e as caixas "Tocar este instrumento" não limitam a
@@ -166,11 +175,12 @@ Há dois tipos de deslizador, e eles não se misturam:
   troca é troca, não camada — nada de nota antiga e nova soando
   juntas. O mesmo vale pra **qualquer valor**: alterar começo,
   duração ou intervalo em milissegundos, repetições ou volume com o
-  contínuo ligado vale **imediatamente** no que você ouve — o ciclo
-  reinicia na hora com os valores novos, sem ficar no tempo antigo
-  e sem parar a reprodução. Mexer em qualquer controle com
+  contínuo ligado vale **imediatamente** no que você ouve — o som
+  antigo é cortado e o novo entra na hora, sem ficar no tempo
+  antigo e sem parar a reprodução. Mexer em qualquer controle com
   o contínuo marcado **nunca para a reprodução**: só desmarcar a
-  caixa ou apertar Parar. Se um erro de som interromper o ciclo, o
+  caixa ou apertar Parar. Se um erro de som interromper a
+  reprodução, o
   aplicativo tenta reiniciar sozinho, e desmarcar e marcar de novo
   (ou apertar Tocar) sempre consegue reiniciar sem reabrir o
   aplicativo.
@@ -180,45 +190,57 @@ Há dois tipos de deslizador, e eles não se misturam:
 Na pasta `log`, ao lado do executável, fica o arquivo `log.log`.
 **A cada abertura do aplicativo, o `log.log` é limpo e regravado
 do zero**: tudo que acontecer naquela abertura fica registrado,
-uma linha por evento com data e hora — abertura e fechamento,
+numa linha por evento com data e hora — abertura e fechamento,
 instrumento/nota/batida adicionados e removidos, mudanças de nota
-e de valores, ligar/desligar o Tocar continuamente e cada
-re-renderização do ciclo, tocar/parar, exportação, salvar/abrir
-projeto, importação de instrumento e qualquer erro ou parada de
+e de valores, ligar/desligar o Tocar continuamente, a **volta
+independente de cada nota e batida** ao ligar o contínuo e a cada
+alteração aplicada, tocar/parar, exportação, salvar/abrir projeto,
+importação de instrumento e qualquer erro ou parada de
 reprodução. Na próxima abertura ele é apagado e começa de novo: o
-arquivo guarda só a sessão atual. Se algo der errado, é só mandar
-esse arquivo. Um teto de segurança de 5 MB dentro da sessão evita
-o arquivo estourar num loop de erro (ao bater no teto, ele recomeça
-com um aviso). O log não guarda dados pessoais: caminho de arquivo
-entra só pelo nome, sem a pasta do usuário. O botão **Abrir pasta
-de logs**, no fim da janela, abre essa pasta direto. É log de
-depuração de verdade: cada linha é gravada e descarregada em disco
-na hora, as operações arriscadas são registradas antes de
-acontecer (trocar peça na lista, carregar instrumento,
-re-renderizar o ciclo, tocar/parar, exportar, importar), todo erro
-entra com código e contexto e, se o aplicativo crashar, o tratador
-de exceção grava no fim do `log.log` o código da exceção e onde
-aconteceu, além de um minidump em `log/crash.dmp` — o arquivo
-mostra exatamente onde foi.
+arquivo guarda só a sessão atual. **Se a sessão anterior terminou
+sem fechamento normal** (crash, travamento, fechamento brusco),
+antes de limpar o aplicativo salva a cópia dela em
+`log/crash-anterior.log`, pra evidência não se perder na
+reabertura — o `log.log` novo continua só com a sessão atual. Se
+algo der errado, é só mandar esses arquivos. Um teto de segurança
+de 5 MB dentro da sessão evita o arquivo estourar num loop de erro
+(ao bater no teto, ele recomeça com um aviso). O log não guarda
+dados pessoais: caminho de arquivo entra só pelo nome, sem a pasta
+do usuário. O botão **Abrir pasta de logs**, no fim da janela,
+abre essa pasta direto.
+
+É log de depuração de verdade: cada linha é gravada e descarregada
+em disco na hora. **Antes** de qualquer operação pesada ou
+arriscada (gerar o som do contínuo, tocar, exportar, carregar
+instrumento, importar), o log registra o que vai acontecer **com
+os números dela** — valores dos eventos, duração total,
+ocorrências e tamanho estimado da renderização. Uma **vigia**
+acompanha a operação: se ela passar de 3 segundos sem terminar, o
+log registra que ela travou, com o que estava fazendo, e repete o
+aviso a cada 5 segundos enquanto durar. Se o aplicativo crashar
+em qualquer thread (não só a principal), o tratador de exceção
+grava no fim do `log.log` o código da exceção, onde aconteceu, a
+thread e a operação que estava em andamento, além de um minidump
+em `log/crash.dmp` — o arquivo mostra exatamente onde foi, nunca
+termina seco sem explicação.
 
 ## Valores negativos e zero (o limite é você)
 
 Nenhum campo numérico é corrigido nem travado no zero; o valor
 digitado fica como está. O comportamento audível é:
 
-- **Começa em ms negativo**: enrola para o fim do ciclo (módulo do
-  ciclo). Ex.: −500 num ciclo de 8000 toca em 7500.
+- **Começa em ms negativo**: a volta da nota/batida continua sendo
+  a dela, independente; na duração total conta a própria duração.
 - **Intervalo zero**: as repetições caem todas no mesmo ponto e
   somam.
 - **Intervalo negativo**: cada repetição anda para trás a partir do
-  começo, enrolando no ciclo — é o ta-ta-ta preso (ex.: timbal de
+  começo, na volta da própria batida — é o ta-ta-ta preso (ex.: timbal de
   forró repetindo rápido com intervalo curto, devagar com intervalo
   longo; negativo prende andando para trás).
-- **Repetições zero ou negativa**: repete sem parar até preencher o
-  ciclo inteiro, com passo igual ao intervalo (intervalo zero ou
-  negativo usa passo mínimo de 10 ms). Se nenhum outro evento define
-  o ciclo, o ciclo padrão é 8000 ms. Pra tocar uma única vez, põe
-  repetições = 1.
+- **Repetições zero ou negativa**: repete sem parar no tempo da
+  própria nota ou batida, com passo igual ao intervalo (intervalo
+  zero ou negativo usa passo mínimo de 10 ms). Pra tocar uma única
+  vez, põe repetições = 1.
 - **Duração negativa**: toca o sample ao contrário pela duração
   absoluta. Duração zero toca o mínimo de 1 ms (clique curtíssimo).
 - **Volume negativo**: ganho invertido em fase pelo valor absoluto;
@@ -230,8 +252,9 @@ digitado fica como está. O comportamento audível é:
   próxima. Projeto antigo com nota fora da extensão abre com o valor
   exato preservado; dá pra voltar com as setas pra dentro dela.
 
-Só existem tetos internos de engenharia na renderização (ciclo de
-600000 ms e 200000 eventos expandidos) para um valor absurdo não
+Só existem tetos internos de engenharia na renderização (duração
+total de 600000 ms, orçamento de trabalho por pedaço do contínuo e
+200000 eventos expandidos) para um valor absurdo não
 travar o aplicativo; quando um teto é atingido, o status avisa e o
 valor digitado continua intacto.
 

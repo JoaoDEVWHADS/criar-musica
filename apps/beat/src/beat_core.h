@@ -274,8 +274,8 @@ struct Evento {
     int inicioMs = 0;
     int duracaoMs = 500;
     // Quantas vezes a nota/batida toca, personalizável por evento:
-    // 1 toca uma única vez; 0 ou negativo repete até preencher o
-    // ciclo (ver semântica abaixo).
+    // 1 toca uma única vez; 0 ou negativo repete sem parar no
+    // tempo do próprio evento (ver semântica abaixo).
     int repeticoes = 1;
     int intervaloMs = 0;  // distância entre o início de cada repetição
 };
@@ -365,37 +365,40 @@ constexpr int kMaxCicloMs = 600000;
 constexpr int kMaxEventosExpandidos = 200000;
 
 // Valores negativos são aceitos em todos os campos, sem clamp.
-// Semântica audível provisória:
-// - começa em ms negativo: enrola pro fim do ciclo (módulo do ciclo);
+// Semântica audível (cada batida/nota tem sua volta independente):
+// - no Tocar continuamente cada evento repete na SUA volta, no seu
+//   próprio tempo: uma batida nunca pausa, corta nem encolhe a
+//   outra. A volta de um evento finito é o fim da sequência dele
+//   (começo + (repetições-1) × intervalo + duração); a de um evento
+//   sem parar (repetições 0/negativas) é o passo dele (intervalo,
+//   com passo mínimo de 10 ms se o intervalo for zero);
+// - começa em ms negativo: na exportação/tocar uma vez enrola pro
+//   fim do projeto; no contínuo, a fase da volta dele é essa;
 // - intervalo zero: repetições todas no mesmo ponto, somando;
-// - intervalo negativo: cada repetição antes da anterior, enrolando
-//   no ciclo (o ta-ta-ta preso);
-// - repetições zero ou negativa: repete sem parar até preencher o
-//   ciclo inteiro (passo = intervalo; intervalo zero/negativo usa
-//   passo mínimo de 10 ms; sem outro evento definindo o ciclo, o
-//   ciclo padrão é 8000 ms);
+// - intervalo negativo: cada repetição antes da anterior (o
+//   ta-ta-ta preso), na volta do próprio evento;
 // - duração negativa: toca o sample ao contrário pela duração
 //   absoluta;
 // - volume negativo: ganho invertido em fase pelo valor absoluto.
+// A duração total do projeto continua sendo onde a música termina:
+// o maior fim entre os eventos. Exportar grava até esse fim.
 
 // Inícios (ms) de cada repetição do evento, já expandidos (brutos,
 // podem ser negativos).
 std::vector<int> iniciosDoEvento(const Evento& evento);
-// Duração do ciclo do projeto em ms (0 se vazio), já com o teto
-// interno aplicado. É a "duração total" exibida na interface e o
-// tamanho exato do ciclo que o Tocar continuamente repete: o maior
-// fim entre os eventos (começo + (repetições-1) × intervalo +
-// duração), com começo negativo enrolando. A renderização/exportação
-// acrescenta só uma cauda de 250 ms depois do ciclo, pra cauda do
-// som respirar — o ciclo em si é este número.
+// Duração total do projeto em ms (0 se vazio), já com o teto
+// interno aplicado: onde a música termina, o maior fim entre os
+// eventos (começo + (repetições-1) × intervalo + duração; evento
+// sem parar conta o fim da primeira volta dele, começo + duração).
+// É o número exibido na interface e até onde a exportação grava
+// (mais uma cauda de 250 ms). NÃO é um ciclo único do contínuo:
+// no Tocar continuamente cada evento tem sua volta independente.
 int duracaoProjetoMs(const Projeto& projeto);
-// true quando a duração exibida é o ciclo padrão de 8000 ms: há
-// repetição sem parar (repetições 0/negativas) e nenhum evento
-// finito define o tamanho. Pra interface explicar o número.
+// Compatibilidade: não existe mais ciclo padrão de 8000 ms (cada
+// evento tem sua volta); devolve sempre false.
 bool duracaoEhCicloPadrao(const Projeto& projeto);
-// true quando o fim calculado passou do teto interno de ciclo e a
-// duração exibida é o teto (o ciclo real renderizado), não o valor
-// bruto que os campos somariam.
+// true quando o fim calculado passou do teto interno e a duração
+// exibida é o teto, não o valor bruto que os campos somariam.
 bool duracaoAtingiuTeto(const Projeto& projeto);
 
 // Segundos a partir de milissegundos, em pt-BR e sem mentir: vírgula
@@ -407,15 +410,11 @@ std::string formatarSegundosMs(long long milissegundos);
 // "termina em 1,7 segundos, que é igual a 1700 milissegundos".
 // Só o 1 exato vai no singular ("1 segundo", "1 milissegundo").
 std::string fraseTerminaEmMs(long long milissegundos);
-// Fim do último som deste instrumento dentro do ciclo, em ms: é
-// onde ele termina pra encaixar os outros sem encaixar por cima.
+// Fim do último som deste instrumento, em ms: o maior fim entre os
+// eventos dele (evento sem parar conta começo + duração). É onde
+// ele termina pra encaixar os outros sem encaixar por cima.
 // Instrumento sem nota/batida (ou índice fora do projeto) termina
-// em 0. Repetição sem parar preenche o ciclo inteiro, então o fim
-// é o fim do ciclo (o ciclo padrão de 8000 ms quando nada mais
-// define o tamanho). Começo negativo e repetições que andam pra
-// trás enrolam no ciclo, e o fim é o ponto enrolado onde o som
-// realmente termina, sem passar do fim do ciclo. Num projeto
-// comum, a duração total é o maior fim entre os instrumentos.
+// em 0.
 int fimInstrumentoMs(const Projeto& projeto, std::size_t indice);
 // Frase do fim do instrumento, pronta pra linha própria dentro
 // dele: fraseTerminaEmMs do fim, com a explicação curta quando não
@@ -424,15 +423,15 @@ int fimInstrumentoMs(const Projeto& projeto, std::size_t indice);
 std::string fraseFimInstrumento(const Projeto& projeto, std::size_t indice);
 // Frase curta da duração total, pro anúncio no status:
 // "Duração total do projeto: termina em 1,7 segundos, que é igual
-// a 1700 milissegundos." Ciclo padrão e teto interno continuam
-// explicados logo depois, na mesma frase.
+// a 1700 milissegundos."
 std::string fraseDuracaoTotalProjeto(const Projeto& projeto);
 // Linha própria da duração total na interface: a frase curta mais
 // a explicação de que o tamanho é definido pelo último som que
 // termina (projeto vazio mostra 0 segundos / 0 milissegundos com
 // essa explicação).
 std::string textoLinhaDuracaoProjeto(const Projeto& projeto);
-// Posições (ms) do evento dentro do ciclo, já enroladas.
+// Posições (ms) do evento dentro do projeto (exportação/tocar uma
+// vez): finitas enroladas no total, sem parar repetindo até o fim.
 std::vector<int> iniciosNoCiclo(const Evento& evento, int cicloMs);
 // Quantos eventos expandidos a renderização geraria (para no teto+1).
 int contagemEventosExpandidos(const Projeto& projeto, bool exportacaoInteira);
@@ -465,6 +464,52 @@ std::vector<std::string> instrumentosDoProjetoNaoCarregados(
 std::vector<std::string> prepararInstrumentosDoProjeto(
     const Catalogo& catalogo, const Projeto& projeto,
     bool exportacaoInteira);
+
+// ------------------------------------------------------------------
+// Volta independente de cada evento (Tocar continuamente).
+// ------------------------------------------------------------------
+struct VoltaEvento {
+    long long voltaMs = 1; // tamanho da volta deste evento
+    bool semParar = false; // repetições 0/negativas
+    long long passoMs = 0; // sem parar: distância entre repetições
+};
+
+// A volta deste evento no contínuo: finito repete a sequência dele
+// a cada voltaMs (o fim da sequência); sem parar repete a cada
+// passoMs (intervalo em valor absoluto, mínimo de 10 ms se zero),
+// com a fase do começo dele. Nenhuma volta depende de outro evento.
+VoltaEvento voltaDoEvento(const Evento& evento);
+// Inícios (ms absolutos na linha do tempo do contínuo) das
+// ocorrências deste evento cujo som cruza a janela
+// [inicioJanelaMs, fimJanelaMs). Limitado por dentro: valor enorme
+// nunca gera lista infinita (no máximo kMaxEventosExpandidos+1).
+std::vector<long long> iniciosEventoNaJanela(const Evento& evento,
+                                             long long inicioJanelaMs,
+                                             long long fimJanelaMs);
+// Estimativa do trabalho de renderizar uma janela do contínuo (ou
+// o projeto inteiro, com janelaMs = duração total): ocorrências e
+// quadros de som somados, já com os tetos internos. Pra registrar
+// no log ANTES da operação pesada, com os números dela.
+struct EstimativaRenderizacao {
+    long long ocorrencias = 0;
+    long long quadrosSomados = 0;
+    bool atingiuTeto = false;
+};
+EstimativaRenderizacao estimarRenderizacao(const Projeto& projeto,
+                                           long long janelaMs,
+                                           bool exportacaoInteira);
+// Renderiza só uma janela [inicioMs, inicioMs+duracaoJanelaMs) da
+// linha do tempo, em estéreo intercalado a 44,1 kHz, com cada
+// evento na sua volta independente (é o caminho do Tocar
+// continuamente em fluxo, em pedaços: valor enorme nunca
+// materializa um ciclo gigante de uma vez). Respeita a seleção de
+// audição. Sem normalização de pico (fluxo não pode bombear o
+// volume a cada pedaço); a conversão pra int16 limita no fim.
+std::vector<float> renderizarJanela(const Projeto& projeto,
+                                    const Catalogo& catalogo,
+                                    long long inicioMs,
+                                    long long duracaoJanelaMs,
+                                    std::vector<std::string>* avisosCarga = nullptr);
 
 // Renderiza a mixagem estéreo intercalada a 44,1 kHz. Antes de
 // renderizar, carrega preguiçosamente os instrumentos necessários
