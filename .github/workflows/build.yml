@@ -34,14 +34,34 @@ jobs:
       - name: Baixar o fonte oficial do LAME 3.100 e conferir o SHA-256
         shell: pwsh
         run: |
-          $url = "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
           $esperado = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
-          Invoke-WebRequest -Uri $url -OutFile lame-3.100.tar.gz
-          $obtido = (Get-FileHash lame-3.100.tar.gz -Algorithm SHA256).Hash.ToLower()
-          Write-Host "SHA-256 obtido:   $obtido"
-          Write-Host "SHA-256 esperado: $esperado"
-          if ($obtido -ne $esperado) {
-            throw "SHA-256 do LAME não confere; abortando."
+          # O espelho do SourceForge às vezes entrega o arquivo truncado;
+          # tenta de novo e usa o espelho do WrapDB do Meson como reserva.
+          # Só aceita o arquivo com o SHA-256 oficial conferindo.
+          $urls = @(
+            "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
+            "https://downloads.sourceforge.net/lame/lame-3.100.tar.gz",
+            "https://github.com/mesonbuild/wrapdb/releases/download/lame_3.100-9/lame-3.100.tar.gz"
+          )
+          $ok = $false
+          foreach ($url in $urls) {
+            foreach ($tentativa in 1..3) {
+              try {
+                Invoke-WebRequest -Uri $url -OutFile lame-3.100.tar.gz
+                $obtido = (Get-FileHash lame-3.100.tar.gz -Algorithm SHA256).Hash.ToLower()
+                Write-Host "Tentativa $tentativa de $url"
+                Write-Host "SHA-256 obtido:   $obtido"
+                Write-Host "SHA-256 esperado: $esperado"
+                if ($obtido -eq $esperado) { $ok = $true; break }
+              } catch {
+                Write-Host "Falha ao baixar de $url : $_"
+              }
+              Start-Sleep -Seconds 5
+            }
+            if ($ok) { break }
+          }
+          if (-not $ok) {
+            throw "SHA-256 do LAME não confere em nenhum espelho; abortando."
           }
           tar -xzf lame-3.100.tar.gz
 
