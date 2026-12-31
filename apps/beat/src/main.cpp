@@ -294,6 +294,10 @@ struct App {
     std::wstring cargaInstrumentoNome;
     std::vector<std::string> cargaAvisos; // lido só depois do join
     std::wstring statusAposCarga;
+    // Reconstrução da interface adiada pra depois da notificação
+    // do controle que a pediu (ver reconstruir).
+    bool reconstrucaoPendente = false;
+    std::string reconstrucaoPendenteFoco;
     bool previaPendente = false;
     int previaPendenteInstrumento = -1;
     int previaPendenteEvento = -1;
@@ -1377,7 +1381,7 @@ void focarChave(const std::string& chave) {
     g_app.chaveFoco = chave;
 }
 
-void reconstruir(const std::string& focoChave = "") {
+void reconstruirAgora(const std::string& focoChave = "") {
     g_app.construindo = true;
     std::vector<HWND> filhos;
     EnumChildWindows(
@@ -1408,6 +1412,26 @@ void reconstruir(const std::string& focoChave = "") {
     UpdateScrollRange();
     InvalidateRect(g_app.window, nullptr, TRUE);
     if (!focoChave.empty()) focarChave(focoChave);
+}
+
+// Reconstruir destrói TODOS os controles filhos e cria de novo.
+// Fazer isso dentro da notificação do próprio controle (ex.:
+// CBN_SELCHANGE da caixa de peça ao navegar com setas) destrói a
+// caixa de combinação no meio do tratamento da tecla dela — o
+// aplicativo fechava ao descer/subir na lista de peças da
+// bateria, em qualquer kit. Por isso reconstruir() só agenda: a
+// reconstrução roda na próxima mensagem, com a notificação já
+// terminada e o foco restaurado na chave pedida. Pedidos seguidos
+// viram um só, com o foco do último.
+void reconstruir(const std::string& focoChave = "") {
+    g_app.reconstrucaoPendenteFoco = focoChave;
+    if (g_app.reconstrucaoPendente) return;
+    g_app.reconstrucaoPendente = true;
+    if (!g_app.window ||
+        !PostMessageW(g_app.window, kMensagemReconstruir, 0, 0)) {
+        g_app.reconstrucaoPendente = false;
+        reconstruirAgora(focoChave);
+    }
 }
 
 // Lê o inteiro exato do campo, sem clamp nenhum: qualquer valor
@@ -1585,6 +1609,7 @@ void lerInterface() {
 // ------------------------------------------------------------------
 constexpr UINT kMensagemCargaPronta = WM_APP + 1;
 constexpr UINT kMensagemRenderContinuoPronto = WM_APP + 2;
+constexpr UINT kMensagemReconstruir = WM_APP + 3;
 
 void previaEvento(int instrumento, int evento);
 bool tentarIniciarContinuo();
@@ -2928,6 +2953,8 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             return;
         case TipoControle::ComboCategoriaLocal: {
             if (notificacao != CBN_SELCHANGE) return;
+            registrarLog(L"Categoria do instrumento do computador "
+                         L"mudando na lista.");
             const int categoriaAntes = g_app.categoriaLocal;
             lerInterface(); // guarda nome, nota base e a categoria nova
             if (g_app.categoriaLocal != categoriaAntes) {
@@ -3083,6 +3110,29 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             if (notificacao != CBN_SELCHANGE) return;
             const int instrumento = controle->instrumento;
             const int evento = controle->evento;
+            // Registra ANTES de processar: se algo fechar o
+            // aplicativo navegando na lista, o log mostra a última
+            // peça escolhida, com o kit.
+            {
+                const LRESULT sel =
+                    SendMessageW(controle->hwnd, CB_GETCURSEL, 0, 0);
+                const std::string pecaNova =
+                    sel >= 0 &&
+                            sel < static_cast<LRESULT>(
+                                      controle->opcoesIds.size())
+                        ? controle->opcoesIds[static_cast<std::size_t>(sel)]
+                        : std::string("?");
+                registrarLog(
+                    L"Peca da batida " + std::to_wstring(evento + 1) +
+                    L" do " +
+                    (instrumento >= 0 &&
+                             instrumento < static_cast<int>(
+                                               g_app.projeto.instrumentos
+                                                   .size())
+                         ? nomeExibicao(instrumento)
+                         : std::wstring(L"?")) +
+                    L" mudando para " + paraWide(pecaNova) + L".");
+            }
             const bool tinhaNota =
                 instrumento >= 0 &&
                 instrumento <
@@ -3384,8 +3434,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
     switch (message) {
         case WM_CREATE:
             g_app.window = window;
-            reconstruir();
+            reconstruirAgora();
             return 0;
+        case kMensagemReconstruir: {
+            g_app.reconstrucaoPendente = false;
+            const std::string foco = g_app.reconstrucaoPendenteFoco;
+            g_app.reconstrucaoPendenteFoco.clear();
+            reconstruirAgora(foco);
+            return 0;
+        }
         case WM_ACTIVATE:
             if (LOWORD(wParam) != WA_INACTIVE &&
                 !g_app.chaveFoco.empty()) {
