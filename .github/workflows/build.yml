@@ -39,9 +39,9 @@ jobs:
           # tenta de novo e usa o espelho do WrapDB do Meson como reserva.
           # Só aceita o arquivo com o SHA-256 oficial conferindo.
           $urls = @(
+            "https://github.com/mesonbuild/wrapdb/releases/download/lame_3.100-9/lame-3.100.tar.gz",
             "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
-            "https://downloads.sourceforge.net/lame/lame-3.100.tar.gz",
-            "https://github.com/mesonbuild/wrapdb/releases/download/lame_3.100-9/lame-3.100.tar.gz"
+            "https://downloads.sourceforge.net/lame/lame-3.100.tar.gz"
           )
           $ok = $false
           foreach ($url in $urls) {
@@ -79,8 +79,11 @@ jobs:
         run: |
           cd lame-3.100
           ./configure --disable-shared --enable-static --disable-decoder \
-            --disable-gtktest --disable-nasm \
+            --disable-gtktest --disable-nasm --disable-nls \
             CFLAGS="-O2" LDFLAGS="-static"
+          # O MinGW atual não tem langinfo.h, mas o configure detecta
+          # HAVE_LANGINFO_H e o frontend quebra ao compilar parse.c.
+          sed -i 's/#define HAVE_LANGINFO_H 1/#undef HAVE_LANGINFO_H/' config.h
           make -j4
           cp frontend/lame.exe ../lame.exe
           ls -la ../lame.exe
