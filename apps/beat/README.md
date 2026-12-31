@@ -164,7 +164,11 @@ Há dois tipos de deslizador, e eles não se misturam:
   com o Tocar continuamente ligado. **Mudou a nota, a nota antiga
   para e só a nova toca**, independente da duração estar alta: a
   troca é troca, não camada — nada de nota antiga e nova soando
-  juntas. Mexer em qualquer controle com
+  juntas. O mesmo vale pra **qualquer valor**: alterar começo,
+  duração ou intervalo em milissegundos, repetições ou volume com o
+  contínuo ligado vale **imediatamente** no que você ouve — o ciclo
+  reinicia na hora com os valores novos, sem ficar no tempo antigo
+  e sem parar a reprodução. Mexer em qualquer controle com
   o contínuo marcado **nunca para a reprodução**: só desmarcar a
   caixa ou apertar Parar. Se um erro de som interromper o ciclo, o
   aplicativo tenta reiniciar sozinho, e desmarcar e marcar de novo
@@ -187,7 +191,15 @@ esse arquivo. Um teto de segurança de 5 MB dentro da sessão evita
 o arquivo estourar num loop de erro (ao bater no teto, ele recomeça
 com um aviso). O log não guarda dados pessoais: caminho de arquivo
 entra só pelo nome, sem a pasta do usuário. O botão **Abrir pasta
-de logs**, no fim da janela, abre essa pasta direto.
+de logs**, no fim da janela, abre essa pasta direto. É log de
+depuração de verdade: cada linha é gravada e descarregada em disco
+na hora, as operações arriscadas são registradas antes de
+acontecer (trocar peça na lista, carregar instrumento,
+re-renderizar o ciclo, tocar/parar, exportar, importar), todo erro
+entra com código e contexto e, se o aplicativo crashar, o tratador
+de exceção grava no fim do `log.log` o código da exceção e onde
+aconteceu, além de um minidump em `log/crash.dmp` — o arquivo
+mostra exatamente onde foi.
 
 ## Valores negativos e zero (o limite é você)
 

@@ -9,6 +9,9 @@
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <shobjidl.h> // IFileOpenDialog: escolher a pasta do pack
+#include <dbghelp.h>  // minidump quando crashar (log/crash.dmp)
+
+#pragma comment(lib, "dbghelp.lib")
 
 #include <algorithm>
 #include <cerrno>
@@ -184,6 +187,64 @@ std::wstring nomeArquivoSo(const std::wstring& caminho) {
     const std::size_t barra = caminho.find_last_of(L"\\/");
     return barra == std::wstring::npos ? caminho
                                        : caminho.substr(barra + 1);
+}
+
+// Se o aplicativo crashar, o log mostra onde foi: o tratador grava
+// o código da exceção e o endereço (com o deslocamento dentro do
+// executável) direto no log/log.log, sem mutex nem alocação — o
+// processo pode estar no meio de qualquer operação —, descarrega
+// em disco na hora e ainda grava um minidump em log/crash.dmp pra
+// depurar depois. Cada linha normal do log também já é
+// descarregada na hora (fflush), então a última operação antes do
+// crash está no arquivo.
+LONG WINAPI aoCrashar(EXCEPTION_POINTERS* excecao) {
+    char linha[512] = {};
+    const DWORD codigo =
+        excecao && excecao->ExceptionRecord
+            ? excecao->ExceptionRecord->ExceptionCode
+            : 0;
+    const void* endereco =
+        excecao && excecao->ExceptionRecord
+            ? excecao->ExceptionRecord->ExceptionAddress
+            : nullptr;
+    const std::uintptr_t base =
+        reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const std::uintptr_t deslocamento =
+        reinterpret_cast<std::uintptr_t>(endereco) - base;
+    SYSTEMTIME agora{};
+    GetLocalTime(&agora);
+    const int tamanho = wsprintfA(
+        linha,
+        "[%04d-%02d-%02d %02d:%02d:%02d.%03d] CRASH: excecao nao "
+        "tratada, codigo 0x%08lX, endereco %p (deslocamento "
+        "%p dentro do executavel). Minidump em log/crash.dmp.\r\n",
+        agora.wYear, agora.wMonth, agora.wDay, agora.wHour,
+        agora.wMinute, agora.wSecond, agora.wMilliseconds, codigo,
+        endereco, reinterpret_cast<void*>(deslocamento));
+    HANDLE arquivo = CreateFileW(caminhoLog().c_str(), FILE_APPEND_DATA,
+                                 FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (arquivo != INVALID_HANDLE_VALUE) {
+        DWORD escritos = 0;
+        WriteFile(arquivo, linha, static_cast<DWORD>(tamanho), &escritos,
+                  nullptr);
+        FlushFileBuffers(arquivo);
+        CloseHandle(arquivo);
+    }
+    const std::wstring caminhoDump = pastaLogs() + L"\\crash.dmp";
+    HANDLE dump = CreateFileW(caminhoDump.c_str(), GENERIC_WRITE, 0,
+                              nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (dump != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION info{};
+        info.ThreadId = GetCurrentThreadId();
+        info.ExceptionPointers = excecao;
+        info.ClientPointers = FALSE;
+        MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(),
+                          dump, MiniDumpNormal, &info, nullptr, nullptr);
+        CloseHandle(dump);
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
 }
 
 // ------------------------------------------------------------------
@@ -1394,6 +1455,12 @@ void focarChave(const std::string& chave) {
 }
 
 void reconstruirAgora(const std::string& focoChave = "") {
+    registrarLog(L"Reconstruindo a interface (foco em " +
+                 paraWide(focoChave.empty() ? std::string("-")
+                                            : focoChave) +
+                 L", " +
+                 std::to_wstring(g_app.projeto.instrumentos.size()) +
+                 L" instrumento(s)).");
     g_app.construindo = true;
     std::vector<HWND> filhos;
     EnumChildWindows(
@@ -1982,8 +2049,8 @@ bool trocarCicloAgora(const std::vector<std::int16_t>& dados) {
         agendarAtualizacaoContinua();
         return false;
     }
-    registrarLog(L"Nota trocada: ciclo antigo cortado na hora, so a "
-                 L"nota nova toca.");
+    registrarLog(L"Alteracao aplicada imediatamente: ciclo antigo "
+                 L"cortado na hora, so o som novo toca.");
     return true;
 }
 
@@ -2302,6 +2369,11 @@ void aoConfirmarLocal() {
         return;
     }
     const bool bateria = g_app.categoriaLocal == 1;
+    registrarLog(L"Importando instrumento do computador: categoria " +
+                 std::wstring(bateria ? L"bateria" : L"melodico") + L", " +
+                 std::to_wstring(g_app.arquivosLocais.size()) +
+                 L" arquivo(s) WAV, nota base " +
+                 std::to_wstring(g_app.notaBaseLocal) + L"...");
     std::vector<std::string> arquivosUtf8;
     for (const std::wstring& caminho : g_app.arquivosLocais) {
         arquivosUtf8.push_back(paraUtf8(caminho));
@@ -2477,6 +2549,9 @@ void aoExportar() {
     if (!mp3 && !terminaCom(caminho, L".wav")) caminho += L".wav";
     // Exportar carrega antes todos os instrumentos do projeto
     // ainda não lidos, anunciando; sem buraco no arquivo.
+    registrarLog(L"Exportando o projeto inteiro em " +
+                 std::wstring(mp3 ? L"MP3" : L"WAV") + L" para " +
+                 nomeArquivoSo(caminho) + L"...");
     const std::wstring avisoCarga = prepararComStatus(g_app.projeto, true);
     std::wstring erro;
     if (!exportarArquivo(g_app.projeto, g_app.catalogo, caminho, erro)) {
@@ -3107,7 +3182,9 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
         case TipoControle::CheckTocarInstrumento:
             if (notificacao != BN_CLICKED) return;
             lerInterface();
-            agendarAtualizacaoContinua();
+            registrarLog(L"Caixa Tocar este instrumento mudou; vale "
+                         L"imediatamente.");
+            agendarAtualizacaoContinua(true);
             return;
         case TipoControle::CheckLoop: {
             if (notificacao != BN_CLICKED) return;
@@ -3231,7 +3308,10 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
         case TipoControle::ComboQuais:
             if (notificacao != CBN_SELCHANGE) return;
             lerInterface();
-            agendarAtualizacaoContinua();
+            registrarLog(L"Selecao de quais instrumentos tocar mudou "
+                         L"para " +
+                         descricaoSelecao() + L"; vale imediatamente.");
+            agendarAtualizacaoContinua(true);
             if (!g_app.reproducao.tocando) {
                 SetStatus(L"Para ouvir aqui: " + descricaoSelecao() +
                           L". Exportar continua gravando o projeto "
@@ -3306,11 +3386,16 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             if (g_app.sincronizando) return;
             if (notificacao == EN_CHANGE) {
                 int valor = 0;
-                if (lerInteiroEdit(controle->hwnd, valor)) {
+                if (lerInteiroEdit(controle->hwnd, valor) &&
+                    valor != valorModeloControle(*controle)) {
+                    registrarLog(L"Valor digitado mudando: " +
+                                 textoRotuloControle(*controle) + L" -> " +
+                                 std::to_wstring(valor) +
+                                 L" (vale imediatamente).");
                     aplicarValorControle(*controle, valor);
                     atualizarRotuloEPar(*controle, true);
                     atualizarLinhaDuracao();
-                    agendarAtualizacaoContinua();
+                    agendarAtualizacaoContinua(true);
                 }
             } else if (notificacao == EN_KILLFOCUS) {
                 int valor = 0;
@@ -3322,7 +3407,7 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                     aplicarValorControle(*controle, valor);
                 }
                 atualizarRotuloEPar(*controle, false);
-                agendarAtualizacaoContinua();
+                agendarAtualizacaoContinua(leu);
                 if (!leu) {
                     // Nada de corrigir em silêncio: avisa e mantém o
                     // valor que já estava.
@@ -3438,9 +3523,11 @@ void aoDeslizador(HWND hwnd, int codigo) {
         (teclado && controle->expansaoPendenteAnuncio)) {
         anunciarExpansaoEDuracao(*controle);
     }
-    // Mudou a nota: troca imediata no contínuo (a antiga para).
-    agendarAtualizacaoContinua(controle->tipo == TipoControle::TrackNota &&
-                               valor != valorAnterior);
+    // Mudou qualquer valor (nota, milissegundos, repetições,
+    // volume): vale imediatamente no contínuo — o ciclo antigo é
+    // cortado e o novo começa na hora com os valores novos, sem
+    // ficar no tempo antigo nem com a nota antiga junto.
+    agendarAtualizacaoContinua(valor != valorAnterior);
     // Prévia sonora de um em um ao mover o deslizador de nota.
     if (controle->tipo == TipoControle::TrackNota &&
         valor != valorAnterior) {
@@ -3683,6 +3770,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         LocalFree(argv);
     }
     abrirLog();
+    SetUnhandledExceptionFilter(aoCrashar);
     registrarLog(L"Aplicativo aberto (Criar Música — Beat).");
     if (argumentos.size() > 1) {
         registrarLog(L"Modo de linha de comando: " + argumentos[1]);
