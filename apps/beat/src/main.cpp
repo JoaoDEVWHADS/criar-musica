@@ -3896,9 +3896,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         case kMensagemCargaPronta:
             aoCargaPronta();
             return 0;
-        case kMensagemRenderContinuoPronto:
-            aoRenderContinuoPronto();
-            return 0;
         case WM_CLOSE:
             registrarLog(L"Janela fechando.");
             aguardarCarga();
