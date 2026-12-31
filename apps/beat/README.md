@@ -161,7 +161,10 @@ Há dois tipos de deslizador, e eles não se misturam:
   aplicativo, onde fica o arquivo de log (ver a seção Log abaixo).
 - Um aperto de seta anda **exatamente um passo** em qualquer
   deslizador (um semitom no de nota), com uma prévia só — inclusive
-  com o Tocar continuamente ligado. Mexer em qualquer controle com
+  com o Tocar continuamente ligado. **Mudou a nota, a nota antiga
+  para e só a nova toca**, independente da duração estar alta: a
+  troca é troca, não camada — nada de nota antiga e nova soando
+  juntas. Mexer em qualquer controle com
   o contínuo marcado **nunca para a reprodução**: só desmarcar a
   caixa ou apertar Parar. Se um erro de som interromper o ciclo, o
   aplicativo tenta reiniciar sozinho, e desmarcar e marcar de novo

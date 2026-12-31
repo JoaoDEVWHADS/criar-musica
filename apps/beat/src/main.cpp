@@ -282,6 +282,12 @@ struct App {
     unsigned long long sequenciaRenderConcluida = 0;
     unsigned long long sequenciaRenderAceita = 0;
     long long tempoRenderMs = 0; // duração da última re-renderização
+    // Mudou a nota com o contínuo tocando: a troca é troca, não
+    // camada — quando a re-renderização ficar pronta, o ciclo
+    // velho (com a nota antiga, mesmo com duração alta) é cortado
+    // na hora e só a nota nova toca, sem esperar os buffers já
+    // enfileirados acabarem.
+    bool trocaNotaImediata = false;
 
     // Carregamento preguiçoso: na abertura só os manifestos entram
     // (catálogo grande, abertura rápida). O WAV de um instrumento
@@ -1940,9 +1946,45 @@ bool tentarIniciarContinuo() {
 // tenta começar. O debounce vale pros dois: mexer nas setas passo
 // a passo não dispara uma renderização do projeto inteiro a cada
 // passo na thread da interface.
-void agendarAtualizacaoContinua() {
+void agendarAtualizacaoContinua(bool trocaImediata = false) {
     if (!g_app.projeto.tocarContinuamente) return;
-    if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 250, nullptr);
+    if (trocaImediata && g_app.reproducao.tocando) {
+        g_app.trocaNotaImediata = true;
+    }
+    if (g_app.window) {
+        SetTimer(g_app.window, kTimerContinuo,
+                 g_app.trocaNotaImediata ? 50 : 250, nullptr);
+    }
+}
+
+// Corta o ciclo que está tocando e enfileira o novo agora: a nota
+// antiga para no ato, mesmo com a duração alta e os dois buffers
+// do ciclo velho já na fila. Só a nota nova soa.
+bool trocarCicloAgora(const std::vector<std::int16_t>& dados) {
+    Reproducao& reproducao = g_app.reproducao;
+    if (!reproducao.saida || dados.empty()) return false;
+    ++reproducao.geracao; // avisos de fim do ciclo velho são ignorados
+    waveOutReset(reproducao.saida);
+    for (SlotReproducao& slot : reproducao.slots) {
+        slot.naFila = false;
+        if (slot.cabecalho.dwFlags & WHDR_PREPARED) {
+            waveOutUnprepareHeader(reproducao.saida, &slot.cabecalho,
+                                   sizeof(slot.cabecalho));
+        }
+    }
+    reproducao.slots[0].dados = dados;
+    reproducao.slots[1].dados = dados;
+    g_app.mixagemPendentePronta = false;
+    if (!enfileirarSlot(reproducao, 0) || !enfileirarSlot(reproducao, 1)) {
+        registrarLog(L"ERRO ao trocar o ciclo na hora; reiniciando o "
+                     L"continuo.");
+        pararReproducao(reproducao);
+        agendarAtualizacaoContinua();
+        return false;
+    }
+    registrarLog(L"Nota trocada: ciclo antigo cortado na hora, so a "
+                 L"nota nova toca.");
+    return true;
 }
 
 void aoTimerContinuo() {
@@ -2027,12 +2069,22 @@ void aoRenderContinuoPronto() {
         previaEvento(instrumento, evento);
     }
     if (!g_app.projeto.tocarContinuamente || !g_app.reproducao.tocando) {
+        g_app.trocaNotaImediata = false;
         return;
     }
     if (g_app.sequenciaRenderConcluida < g_app.sequenciaRenderAceita) {
         return;
     }
     g_app.sequenciaRenderAceita = g_app.sequenciaRenderConcluida;
+    if (g_app.trocaNotaImediata) {
+        // Mudou a nota: corta o ciclo velho agora. A nota antiga
+        // não continua soando junto com a nova, independente da
+        // duração estar alta.
+        g_app.trocaNotaImediata = false;
+        trocarCicloAgora(g_app.mixagemRenderizada);
+        g_app.mixagemRenderizada.clear();
+        return;
+    }
     g_app.mixagemPendente = std::move(g_app.mixagemRenderizada);
     g_app.mixagemRenderizada.clear();
     g_app.mixagemPendentePronta = true;
@@ -2044,6 +2096,7 @@ void aoParar() {
     pararReproducao(g_app.previa);
     if (g_app.window) KillTimer(g_app.window, kTimerContinuo);
     g_app.mixagemPendentePronta = false;
+    g_app.trocaNotaImediata = false;
     g_app.previaPendente = false;
     g_app.continuoAguardandoCarga = false;
     // Parar também desmarca o contínuo, pra caixa não mentir pro NVDA.
@@ -3170,7 +3223,8 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             // A peça nova pode ter ou não nota: reconstrói pra mostrar
             // ou esconder o deslizador de nota, foco de volta na peça.
             reconstruir(chaveEv(instrumento, evento, "peca"));
-            agendarAtualizacaoContinua();
+            // Trocou a peça: a antiga para, só a nova toca.
+            agendarAtualizacaoContinua(true);
             previaEvento(instrumento, evento);
             return;
         }
@@ -3202,10 +3256,13 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 // extensão; o campo continua com o texto dele até
                 // sair, aí normaliza pro nome em português.
                 if (dentro && valor != valorModeloControle(*controle)) {
+                    registrarLog(L"Nota digitada mudando para " +
+                                 paraWide(nomeNota(valor)) +
+                                 L"; a nota antiga para, so a nova toca.");
                     aplicarValorControle(*controle, valor);
                     atualizarRotuloEPar(*controle, true);
                     atualizarLinhaDuracao();
-                    agendarAtualizacaoContinua();
+                    agendarAtualizacaoContinua(true);
                     previaEvento(controle->instrumento, controle->evento);
                 }
             } else if (notificacao == EN_KILLFOCUS) {
@@ -3216,7 +3273,7 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                     aplicarValorControle(*controle, valor);
                 }
                 atualizarRotuloEPar(*controle, false);
-                agendarAtualizacaoContinua();
+                agendarAtualizacaoContinua(dentro);
                 if (!leu) {
                     SetStatus(
                         L"Não entendi essa nota, então mantive " +
@@ -3332,14 +3389,33 @@ void aoDeslizador(HWND hwnd, int codigo) {
     if (codigo == TB_THUMBTRACK) controle->arrastandoMouse = true;
     const int valorAnterior = controle->ultimoValor;
     if (valor != valorAnterior) {
-        registrarLog(
-            L"Deslizador " + textoRotuloControle(*controle) + L": " +
-            std::to_wstring(valorAnterior) + L" -> " +
-            std::to_wstring(valor) +
-            (controle->tipo == TipoControle::TrackNota
-                 ? L" (" + paraWide(nomeNota(valor)) + L")"
-                 : L"") +
-            (teclado ? L" (teclado)" : L" (mouse)") + L".");
+        std::wstring detalheNota;
+        if (controle->tipo == TipoControle::TrackNota &&
+            controle->instrumento >= 0 &&
+            controle->instrumento <
+                static_cast<int>(g_app.projeto.instrumentos.size()) &&
+            controle->evento >= 0 &&
+            controle->evento <
+                static_cast<int>(
+                    g_app.projeto
+                        .instrumentos[static_cast<std::size_t>(
+                            controle->instrumento)]
+                        .eventos.size())) {
+            detalheNota =
+                L" (nota " + paraWide(nomeNota(valorAnterior)) + L" -> " +
+                paraWide(nomeNota(valor)) + L", duracao do evento " +
+                std::to_wstring(
+                    g_app.projeto
+                        .instrumentos[static_cast<std::size_t>(
+                            controle->instrumento)]
+                        .eventos[static_cast<std::size_t>(controle->evento)]
+                        .duracaoMs) +
+                L" ms; a nota antiga para, so a nova toca)";
+        }
+        registrarLog(L"Deslizador " + textoRotuloControle(*controle) +
+                     L": " + std::to_wstring(valorAnterior) + L" -> " +
+                     std::to_wstring(valor) + detalheNota +
+                     (teclado ? L" (teclado)" : L" (mouse)") + L".");
     }
     aplicarValorControle(*controle, valor);
     // Sincroniza campo e rótulo e, nos sem limite, expande a faixa
@@ -3362,7 +3438,9 @@ void aoDeslizador(HWND hwnd, int codigo) {
         (teclado && controle->expansaoPendenteAnuncio)) {
         anunciarExpansaoEDuracao(*controle);
     }
-    agendarAtualizacaoContinua();
+    // Mudou a nota: troca imediata no contínuo (a antiga para).
+    agendarAtualizacaoContinua(controle->tipo == TipoControle::TrackNota &&
+                               valor != valorAnterior);
     // Prévia sonora de um em um ao mover o deslizador de nota.
     if (controle->tipo == TipoControle::TrackNota &&
         valor != valorAnterior) {
