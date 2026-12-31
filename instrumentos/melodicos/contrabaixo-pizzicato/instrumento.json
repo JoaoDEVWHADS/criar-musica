@@ -1,0 +1,56 @@
+{
+ "id": "contrabaixo-pizzicato",
+ "nome": "Contrabaixo acústico (pizzicato)",
+ "categoria": "melodico",
+ "tipo": "contrabaixo",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 24,
+   "arquivo": "notas/do1.wav"
+  },
+  {
+   "midi": 27,
+   "arquivo": "notas/re-sustenido1.wav"
+  },
+  {
+   "midi": 31,
+   "arquivo": "notas/sol1.wav"
+  },
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 38,
+   "arquivo": "notas/re2.wav"
+  },
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 45,
+   "arquivo": "notas/la2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  }
+ ],
+ "fonte": "D. Smolken — contrabaixo Otto Rubner 1958, tocado e mapeado por D. Smolken (pizzicato)",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sfzinstruments/dsmolken.double-bass"
+}

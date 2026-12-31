@@ -1,0 +1,88 @@
+{
+ "id": "strumstick",
+ "nome": "Strumstick (dedilhado)",
+ "categoria": "melodico",
+ "tipo": "strumstick",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 61,
+   "arquivo": "notas/do-sustenido4.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 73,
+   "arquivo": "notas/do-sustenido5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Strumstick",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

@@ -1,0 +1,44 @@
+{
+ "id": "marimba",
+ "nome": "Marimba",
+ "categoria": "melodico",
+ "tipo": "marimba",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 83,
+   "arquivo": "notas/si5.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

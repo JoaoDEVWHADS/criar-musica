@@ -1,0 +1,30 @@
+{
+ "id": "copos-de-vinho",
+ "nome": "Copos de vinho (taças cantantes)",
+ "categoria": "melodico",
+ "tipo": "copos",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 75,
+   "arquivo": "notas/re-sustenido5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 82,
+   "arquivo": "notas/la-sustenido5.wav"
+  },
+  {
+   "midi": 86,
+   "arquivo": "notas/re6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Wine Glasses",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

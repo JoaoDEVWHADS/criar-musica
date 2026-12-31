@@ -1,0 +1,62 @@
+{
+ "id": "ocarina",
+ "nome": "Ocarina",
+ "categoria": "melodico",
+ "tipo": "ocarina",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 73,
+   "arquivo": "notas/do-sustenido5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 82,
+   "arquivo": "notas/la-sustenido5.wav"
+  },
+  {
+   "midi": 83,
+   "arquivo": "notas/si5.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Ocarina",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Wind/ocarina.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

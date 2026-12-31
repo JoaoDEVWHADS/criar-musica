@@ -1,0 +1,36 @@
+{
+ "id": "balafon",
+ "nome": "Balafon (xilofone africano)",
+ "categoria": "melodico",
+ "tipo": "balafon",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 61,
+   "arquivo": "notas/do-sustenido4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 89,
+   "arquivo": "notas/fa6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Balafon",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

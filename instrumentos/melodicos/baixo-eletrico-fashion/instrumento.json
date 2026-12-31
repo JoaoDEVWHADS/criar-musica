@@ -1,0 +1,84 @@
+{
+ "id": "baixo-eletrico-fashion",
+ "nome": "Baixo elétrico Fashionbass",
+ "categoria": "melodico",
+ "tipo": "baixo-eletrico",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 21,
+   "arquivo": "notas/la0.wav"
+  },
+  {
+   "midi": 24,
+   "arquivo": "notas/do1.wav"
+  },
+  {
+   "midi": 26,
+   "arquivo": "notas/re1.wav"
+  },
+  {
+   "midi": 29,
+   "arquivo": "notas/fa1.wav"
+  },
+  {
+   "midi": 32,
+   "arquivo": "notas/sol-sustenido1.wav"
+  },
+  {
+   "midi": 35,
+   "arquivo": "notas/si1.wav"
+  },
+  {
+   "midi": 38,
+   "arquivo": "notas/re2.wav"
+  },
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 44,
+   "arquivo": "notas/sol-sustenido2.wav"
+  },
+  {
+   "midi": 47,
+   "arquivo": "notas/si2.wav"
+  },
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 56,
+   "arquivo": "notas/sol-sustenido3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  }
+ ],
+ "fonte": "Karoryfer Samples — Fashionbass, baixo tipo Jazz",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sfzinstruments/karoryfer.fashionbass"
+}

@@ -1,0 +1,36 @@
+{
+ "id": "kalimba",
+ "nome": "Kalimba",
+ "categoria": "melodico",
+ "tipo": "kalimba",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 63,
+   "arquivo": "notas/re-sustenido4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 75,
+   "arquivo": "notas/re-sustenido5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

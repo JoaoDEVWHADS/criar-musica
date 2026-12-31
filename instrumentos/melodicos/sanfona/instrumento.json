@@ -1,0 +1,82 @@
+{
+ "id": "sanfona",
+ "nome": "Sanfona (acordeão de botão)",
+ "categoria": "melodico",
+ "tipo": "sanfona",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 47,
+   "arquivo": "notas/si2.wav"
+  },
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Button Accordion HN, acordeão Hohner gravado por Jeff Stauffer",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Organ/accordion.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

@@ -1,0 +1,48 @@
+{
+ "id": "vibrafone",
+ "nome": "Vibrafone",
+ "categoria": "melodico",
+ "tipo": "vibrafone",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

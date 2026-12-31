@@ -1,0 +1,88 @@
+{
+ "id": "piano-eletrico-cp80",
+ "nome": "Piano elétrico Yamaha CP80",
+ "categoria": "melodico",
+ "tipo": "piano-eletrico",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 27,
+   "arquivo": "notas/re-sustenido1.wav"
+  },
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 63,
+   "arquivo": "notas/re-sustenido4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 85,
+   "arquivo": "notas/do-sustenido6.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  },
+  {
+   "midi": 91,
+   "arquivo": "notas/sol6.wav"
+  },
+  {
+   "midi": 95,
+   "arquivo": "notas/si6.wav"
+  },
+  {
+   "midi": 102,
+   "arquivo": "notas/fa-sustenido7.wav"
+  },
+  {
+   "midi": 107,
+   "arquivo": "notas/si7.wav"
+  }
+ ],
+ "fonte": "Greg Sullivan E-Pianos — Yamaha CP80 Electric Grand, gravado por Greg Sullivan; mapeamento SFZ de kinwie",
+ "licenca": "CC BY 3.0",
+ "urlFonte": "https://github.com/sfzinstruments/GregSullivan.E-Pianos"
+}

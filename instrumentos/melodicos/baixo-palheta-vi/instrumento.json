@@ -1,0 +1,76 @@
+{
+ "id": "baixo-palheta-vi",
+ "nome": "Baixo palheta Bass VI",
+ "categoria": "melodico",
+ "tipo": "baixo-eletrico",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 25,
+   "arquivo": "notas/do-sustenido1.wav"
+  },
+  {
+   "midi": 28,
+   "arquivo": "notas/mi1.wav"
+  },
+  {
+   "midi": 31,
+   "arquivo": "notas/sol1.wav"
+  },
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 37,
+   "arquivo": "notas/do-sustenido2.wav"
+  },
+  {
+   "midi": 40,
+   "arquivo": "notas/mi2.wav"
+  },
+  {
+   "midi": 43,
+   "arquivo": "notas/sol2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 49,
+   "arquivo": "notas/do-sustenido3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 58,
+   "arquivo": "notas/la-sustenido3.wav"
+  },
+  {
+   "midi": 61,
+   "arquivo": "notas/do-sustenido4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  }
+ ],
+ "fonte": "Karoryfer Samples — Pastabass (linguine), Squier Bass VI com palheta, cordas lisas",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sfzinstruments/karoryfer.pastabass"
+}

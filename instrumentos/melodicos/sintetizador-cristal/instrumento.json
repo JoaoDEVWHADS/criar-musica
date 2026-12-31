@@ -1,0 +1,58 @@
+{
+ "id": "sintetizador-cristal",
+ "nome": "Sintetizador cristal",
+ "categoria": "melodico",
+ "tipo": "sintetizador",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 90,
+   "arquivo": "notas/fa-sustenido6.wav"
+  },
+  {
+   "midi": 96,
+   "arquivo": "notas/do7.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Synth Crystal",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Synthesizer/synth-effects.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

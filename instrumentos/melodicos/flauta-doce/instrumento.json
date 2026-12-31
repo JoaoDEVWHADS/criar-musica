@@ -1,0 +1,82 @@
+{
+ "id": "flauta-doce",
+ "nome": "Flauta doce",
+ "categoria": "melodico",
+ "tipo": "flauta-doce",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 82,
+   "arquivo": "notas/la-sustenido5.wav"
+  },
+  {
+   "midi": 83,
+   "arquivo": "notas/si5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 85,
+   "arquivo": "notas/do-sustenido6.wav"
+  },
+  {
+   "midi": 86,
+   "arquivo": "notas/re6.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  },
+  {
+   "midi": 89,
+   "arquivo": "notas/fa6.wav"
+  },
+  {
+   "midi": 91,
+   "arquivo": "notas/sol6.wav"
+  },
+  {
+   "midi": 93,
+   "arquivo": "notas/la6.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Wooden Recorder",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Wind/recorder.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

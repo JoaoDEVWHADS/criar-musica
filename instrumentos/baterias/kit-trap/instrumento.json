@@ -1,0 +1,232 @@
+{
+ "id": "kit-trap",
+ "nome": "Kit Trap",
+ "categoria": "bateria",
+ "tipo": "kit",
+ "pecas": [
+  {
+   "id": "bumbo",
+   "nome": "Bumbo eletrônico 808",
+   "arquivo": "pecas/bumbo.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — bass drum da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "caixa",
+   "nome": "Caixa eletrônica 808",
+   "arquivo": "pecas/caixa.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — snare da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "hihat-fechado",
+   "nome": "Hi-hat fechado 808",
+   "arquivo": "pecas/hihat-fechado.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — closed hat da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "hihat-aberto",
+   "nome": "Hi-hat aberto 808",
+   "arquivo": "pecas/hihat-aberto.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — open hat da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "palmas",
+   "nome": "Palmas 808 (clap)",
+   "arquivo": "pecas/palmas.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — hand clap da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "prato",
+   "nome": "Prato 808 (crash)",
+   "arquivo": "pecas/prato.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — cymbal da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "cowbell-eletronico",
+   "nome": "Cowbell eletrônico 808",
+   "arquivo": "pecas/cowbell-eletronico.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — cowbell da TR-808 (Fischer), altura aprox. MIDI 80",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "claves-eletronicas",
+   "nome": "Claves eletrônicas 808",
+   "arquivo": "pecas/claves-eletronicas.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — claves da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "maracas",
+   "nome": "Maracas 808",
+   "arquivo": "pecas/maracas.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — maracas da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "rimshot",
+   "nome": "Rimshot 808",
+   "arquivo": "pecas/rimshot.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "TR-808 de Michael Fischer (Technopolis, 1994), via TidalCycles sounds-tr808-fischer — rim shot da TR-808 (Fischer)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/tidalcycles/sounds-tr808-fischer"
+  },
+  {
+   "id": "timbal-grave",
+   "nome": "Timbal grave",
+   "arquivo": "pecas/timbal-grave.wav",
+   "temNota": true,
+   "midiBase": 50,
+   "notaMidiPadrao": 50,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — timbal sintetizado por nós (membrana afinada), nota MIDI 50",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "timbal",
+   "nome": "Timbal",
+   "arquivo": "pecas/timbal.wav",
+   "temNota": true,
+   "midiBase": 55,
+   "notaMidiPadrao": 55,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — timbal sintetizado por nós (membrana afinada), nota MIDI 55",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "timbal-agudo",
+   "nome": "Timbal agudo",
+   "arquivo": "pecas/timbal-agudo.wav",
+   "temNota": true,
+   "midiBase": 60,
+   "notaMidiPadrao": 60,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — timbal sintetizado por nós (membrana afinada), nota MIDI 60",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "808-grave",
+   "nome": "808 grave",
+   "arquivo": "pecas/808-grave.wav",
+   "temNota": true,
+   "midiBase": 31,
+   "notaMidiPadrao": 31,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "808",
+   "nome": "808",
+   "arquivo": "pecas/808.wav",
+   "temNota": true,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "808-agudo",
+   "nome": "808 agudo",
+   "arquivo": "pecas/808-agudo.wav",
+   "temNota": true,
+   "midiBase": 41,
+   "notaMidiPadrao": 41,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "caixa-trap",
+   "nome": "Caixa trap (LMMS)",
+   "arquivo": "pecas/caixa-trap.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Trap Snare 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "palmas-trap",
+   "nome": "Palmas trap (LMMS)",
+   "arquivo": "pecas/palmas-trap.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Trap Clap (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "agogo-grave",
+   "nome": "Agogô grave",
+   "arquivo": "pecas/agogo-grave.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — agogô, boca grave",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "agogo-agudo",
+   "nome": "Agogô agudo",
+   "arquivo": "pecas/agogo-agudo.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — agogô, boca aguda",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  }
+ ],
+ "fonte": "Kit montado por nós com peças livres; fonte de cada peça registrada em pecas[].fonte",
+ "licenca": "CC0 1.0 (peças; ver cada peça)",
+ "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica",
+ "descricao": "Trap: 808 afinável em 3 alturas, timbal sintetizado afinável, bateria eletrônica TR-808 real (Fischer), caixa/palmas trap do LMMS e agogô."
+}

@@ -1,0 +1,56 @@
+{
+ "id": "timpanos",
+ "nome": "Tímpanos",
+ "categoria": "melodico",
+ "tipo": "timpano",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 38,
+   "arquivo": "notas/re2.wav"
+  },
+  {
+   "midi": 39,
+   "arquivo": "notas/re-sustenido2.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 43,
+   "arquivo": "notas/sol2.wav"
+  },
+  {
+   "midi": 45,
+   "arquivo": "notas/la2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 47,
+   "arquivo": "notas/si2.wav"
+  },
+  {
+   "midi": 49,
+   "arquivo": "notas/do-sustenido3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Timpani",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Percussion/orchestral-percussion.html"
+}

@@ -1,0 +1,166 @@
+{
+ "id": "kit-boom-bap",
+ "nome": "Kit Boom Bap / Hip-Hop",
+ "categoria": "bateria",
+ "tipo": "kit",
+ "pecas": [
+  {
+   "id": "bumbo",
+   "nome": "Bumbo hip-hop (LMMS)",
+   "arquivo": "pecas/bumbo.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Acoustic Kick 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "caixa",
+   "nome": "Caixa hip-hop (LMMS)",
+   "arquivo": "pecas/caixa.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Hiphop Snare 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "hihat-fechado",
+   "nome": "Hi-hat fechado (LMMS)",
+   "arquivo": "pecas/hihat-fechado.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — CHH 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "hihat-aberto",
+   "nome": "Hi-hat aberto (LMMS)",
+   "arquivo": "pecas/hihat-aberto.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — OHH 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "prato",
+   "nome": "Prato crash (LMMS)",
+   "arquivo": "pecas/prato.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Crash 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "conducao",
+   "nome": "Condução ride (LMMS)",
+   "arquivo": "pecas/conducao.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Cymbal Ride 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "tom-agudo",
+   "nome": "Tom agudo (LMMS)",
+   "arquivo": "pecas/tom-agudo.wav",
+   "temNota": true,
+   "midiBase": 49,
+   "notaMidiPadrao": 49,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — High Tom 1 (LMMS), altura medida aprox. MIDI 49",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "tom-grave",
+   "nome": "Tom grave (LMMS)",
+   "arquivo": "pecas/tom-grave.wav",
+   "temNota": true,
+   "midiBase": 46,
+   "notaMidiPadrao": 46,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Low Tom 1 (LMMS), altura medida aprox. MIDI 46",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "palmas",
+   "nome": "Palmas (LMMS)",
+   "arquivo": "pecas/palmas.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "LMMS assets — biblioteca de samples do LMMS (autores em Samples/AUTHORS) — Layered Clap 1 (LMMS)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/LMMS/assets"
+  },
+  {
+   "id": "timbal-grave",
+   "nome": "Timbal grave",
+   "arquivo": "pecas/timbal-grave.wav",
+   "temNota": true,
+   "midiBase": 53,
+   "notaMidiPadrao": 53,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 14 polegadas (microfone overhead), altura medida aprox. MIDI 53 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "timbal",
+   "nome": "Timbal",
+   "arquivo": "pecas/timbal.wav",
+   "temNota": true,
+   "midiBase": 56,
+   "notaMidiPadrao": 56,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 13 polegadas (microfone overhead), altura medida aprox. MIDI 56 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "timbal-agudo",
+   "nome": "Timbal agudo",
+   "arquivo": "pecas/timbal-agudo.wav",
+   "temNota": true,
+   "midiBase": 61,
+   "notaMidiPadrao": 61,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 13 polegadas deslocado +5 semitons por reamostragem, altura aprox. MIDI 61 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "808-grave",
+   "nome": "808 grave",
+   "arquivo": "pecas/808-grave.wav",
+   "temNota": true,
+   "midiBase": 31,
+   "notaMidiPadrao": 31,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  },
+  {
+   "id": "808",
+   "nome": "808",
+   "arquivo": "pecas/808.wav",
+   "temNota": true,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  }
+ ],
+ "fonte": "Kit montado por nós com peças livres; fonte de cada peça registrada em pecas[].fonte",
+ "licenca": "CC0 1.0 (peças; ver cada peça)",
+ "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica",
+ "descricao": "Boom bap: bateria acústica seca do LMMS, timbal real (timbale) e sub 808 afinável."
+}

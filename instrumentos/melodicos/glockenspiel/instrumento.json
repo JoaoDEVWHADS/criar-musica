@@ -1,0 +1,40 @@
+{
+ "id": "glockenspiel",
+ "nome": "Glockenspiel (sinos orquestrais)",
+ "categoria": "melodico",
+ "tipo": "glockenspiel",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 91,
+   "arquivo": "notas/sol6.wav"
+  },
+  {
+   "midi": 96,
+   "arquivo": "notas/do7.wav"
+  },
+  {
+   "midi": 103,
+   "arquivo": "notas/sol7.wav"
+  },
+  {
+   "midi": 104,
+   "arquivo": "notas/sol-sustenido7.wav"
+  },
+  {
+   "midi": 108,
+   "arquivo": "notas/do8.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Glockenspiel",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

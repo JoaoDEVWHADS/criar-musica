@@ -1,0 +1,38 @@
+{
+ "id": "cordas",
+ "nome": "Cordas (naipe de violinos)",
+ "categoria": "melodico",
+ "tipo": "cordas",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 83,
+   "arquivo": "notas/si5.wav"
+  }
+ ],
+ "fonte": "VSCO 2 Community Edition, de Versilian Studios",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VSCO-2-CE",
+ "loopInicioMs": 1200,
+ "loopFimMs": 3973
+}

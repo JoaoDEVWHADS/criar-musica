@@ -1,0 +1,98 @@
+{
+ "id": "orgao-igreja",
+ "nome": "Órgão de igreja (tubos)",
+ "categoria": "melodico",
+ "tipo": "orgao",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 24,
+   "arquivo": "notas/do1.wav"
+  },
+  {
+   "midi": 27,
+   "arquivo": "notas/re-sustenido1.wav"
+  },
+  {
+   "midi": 30,
+   "arquivo": "notas/fa-sustenido1.wav"
+  },
+  {
+   "midi": 33,
+   "arquivo": "notas/la1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 39,
+   "arquivo": "notas/re-sustenido2.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 45,
+   "arquivo": "notas/la2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 51,
+   "arquivo": "notas/re-sustenido3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 63,
+   "arquivo": "notas/re-sustenido4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 75,
+   "arquivo": "notas/re-sustenido5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Pipe Organ (manual, registro aberto)",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

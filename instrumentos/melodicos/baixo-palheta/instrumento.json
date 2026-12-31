@@ -1,0 +1,64 @@
+{
+ "id": "baixo-palheta",
+ "nome": "Baixo elétrico (palheta)",
+ "categoria": "melodico",
+ "tipo": "baixo",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 28,
+   "arquivo": "notas/mi1.wav"
+  },
+  {
+   "midi": 29,
+   "arquivo": "notas/fa1.wav"
+  },
+  {
+   "midi": 30,
+   "arquivo": "notas/fa-sustenido1.wav"
+  },
+  {
+   "midi": 31,
+   "arquivo": "notas/sol1.wav"
+  },
+  {
+   "midi": 32,
+   "arquivo": "notas/sol-sustenido1.wav"
+  },
+  {
+   "midi": 33,
+   "arquivo": "notas/la1.wav"
+  },
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 35,
+   "arquivo": "notas/si1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 37,
+   "arquivo": "notas/do-sustenido2.wav"
+  },
+  {
+   "midi": 38,
+   "arquivo": "notas/re2.wav"
+  },
+  {
+   "midi": 39,
+   "arquivo": "notas/re-sustenido2.wav"
+  },
+  {
+   "midi": 40,
+   "arquivo": "notas/mi2.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Picked Bass YR, Yamaha RBX gravado por Andrea Biasior",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html"
+}

@@ -1,0 +1,66 @@
+{
+ "id": "flauta-doce-tenor",
+ "nome": "Flauta doce tenor barroca",
+ "categoria": "melodico",
+ "tipo": "flauta-doce",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Baroque Tenor Recorder",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

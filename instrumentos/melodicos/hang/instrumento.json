@@ -1,0 +1,48 @@
+{
+ "id": "hang",
+ "nome": "Hang (ré menor)",
+ "categoria": "melodico",
+ "tipo": "hang",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Hang tuned in D minor",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/ChromaticPercussion/hang.html"
+}

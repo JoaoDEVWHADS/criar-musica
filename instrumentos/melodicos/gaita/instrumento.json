@@ -1,0 +1,42 @@
+{
+ "id": "gaita",
+ "nome": "Gaita (harmônica)",
+ "categoria": "melodico",
+ "tipo": "gaita",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL",
+ "loopInicioMs": 1200,
+ "loopFimMs": 2898
+}

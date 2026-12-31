@@ -1,0 +1,50 @@
+{
+ "id": "baixo-synth-2",
+ "nome": "Baixo synth 2",
+ "categoria": "melodico",
+ "tipo": "baixo-synth",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 24,
+   "arquivo": "notas/do1.wav"
+  },
+  {
+   "midi": 30,
+   "arquivo": "notas/fa-sustenido1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Synth Bass #2",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Synthesizer/synth-bass.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

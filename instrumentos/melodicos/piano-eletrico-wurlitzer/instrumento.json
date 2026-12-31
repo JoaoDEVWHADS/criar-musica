@@ -1,0 +1,92 @@
+{
+ "id": "piano-eletrico-wurlitzer",
+ "nome": "Piano elétrico Wurlitzer EP200",
+ "categoria": "melodico",
+ "tipo": "piano-eletrico",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 33,
+   "arquivo": "notas/la1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 40,
+   "arquivo": "notas/mi2.wav"
+  },
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 44,
+   "arquivo": "notas/sol-sustenido2.wav"
+  },
+  {
+   "midi": 45,
+   "arquivo": "notas/la2.wav"
+  },
+  {
+   "midi": 47,
+   "arquivo": "notas/si2.wav"
+  },
+  {
+   "midi": 51,
+   "arquivo": "notas/re-sustenido3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 56,
+   "arquivo": "notas/sol-sustenido3.wav"
+  },
+  {
+   "midi": 61,
+   "arquivo": "notas/do-sustenido4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 73,
+   "arquivo": "notas/do-sustenido5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  },
+  {
+   "midi": 85,
+   "arquivo": "notas/do-sustenido6.wav"
+  },
+  {
+   "midi": 92,
+   "arquivo": "notas/sol-sustenido6.wav"
+  }
+ ],
+ "fonte": "Greg Sullivan E-Pianos — Wurlitzer EP200, gravado por Greg Sullivan; mapeamento SFZ de kinwie",
+ "licenca": "CC BY 3.0",
+ "urlFonte": "https://github.com/sfzinstruments/GregSullivan.E-Pianos"
+}

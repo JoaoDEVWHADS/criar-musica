@@ -1,0 +1,128 @@
+{
+ "id": "piano-honky-tonk",
+ "nome": "Piano honky-tonk (velho)",
+ "categoria": "melodico",
+ "tipo": "piano",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 20,
+   "arquivo": "notas/sol-sustenido0.wav"
+  },
+  {
+   "midi": 23,
+   "arquivo": "notas/si0.wav"
+  },
+  {
+   "midi": 27,
+   "arquivo": "notas/re-sustenido1.wav"
+  },
+  {
+   "midi": 30,
+   "arquivo": "notas/fa-sustenido1.wav"
+  },
+  {
+   "midi": 33,
+   "arquivo": "notas/la1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 39,
+   "arquivo": "notas/re-sustenido2.wav"
+  },
+  {
+   "midi": 44,
+   "arquivo": "notas/sol-sustenido2.wav"
+  },
+  {
+   "midi": 47,
+   "arquivo": "notas/si2.wav"
+  },
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 56,
+   "arquivo": "notas/sol-sustenido3.wav"
+  },
+  {
+   "midi": 59,
+   "arquivo": "notas/si3.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 83,
+   "arquivo": "notas/si5.wav"
+  },
+  {
+   "midi": 86,
+   "arquivo": "notas/re6.wav"
+  },
+  {
+   "midi": 89,
+   "arquivo": "notas/fa6.wav"
+  },
+  {
+   "midi": 92,
+   "arquivo": "notas/sol-sustenido6.wav"
+  },
+  {
+   "midi": 95,
+   "arquivo": "notas/si6.wav"
+  },
+  {
+   "midi": 98,
+   "arquivo": "notas/re7.wav"
+  },
+  {
+   "midi": 101,
+   "arquivo": "notas/fa7.wav"
+  },
+  {
+   "midi": 104,
+   "arquivo": "notas/sol-sustenido7.wav"
+  },
+  {
+   "midi": 107,
+   "arquivo": "notas/si7.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Old Piano FB, gravado por Piotr Barcz",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Piano/honky-tonk-piano.html"
+}

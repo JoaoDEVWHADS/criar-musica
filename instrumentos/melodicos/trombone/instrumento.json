@@ -1,0 +1,34 @@
+{
+ "id": "trombone",
+ "nome": "Trombone",
+ "categoria": "melodico",
+ "tipo": "trombone",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 39,
+   "arquivo": "notas/re-sustenido2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 63,
+   "arquivo": "notas/re-sustenido4.wav"
+  }
+ ],
+ "fonte": "VSCO 2 Community Edition, de Versilian Studios",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VSCO-2-CE",
+ "loopInicioMs": 1200,
+ "loopFimMs": 2988
+}

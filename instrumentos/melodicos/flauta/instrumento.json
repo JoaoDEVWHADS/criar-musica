@@ -1,0 +1,46 @@
+{
+ "id": "flauta",
+ "nome": "Flauta",
+ "categoria": "melodico",
+ "tipo": "flauta",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  }
+ ],
+ "fonte": "VSCO 2 Community Edition, de Versilian Studios",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VSCO-2-CE",
+ "loopInicioMs": 1200,
+ "loopFimMs": 3103
+}

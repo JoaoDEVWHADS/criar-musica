@@ -1,0 +1,180 @@
+{
+ "id": "piano",
+ "nome": "Piano de cauda Steinway B",
+ "categoria": "melodico",
+ "tipo": "piano",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 22,
+   "arquivo": "notas/la-sustenido0.wav"
+  },
+  {
+   "midi": 24,
+   "arquivo": "notas/do1.wav"
+  },
+  {
+   "midi": 26,
+   "arquivo": "notas/re1.wav"
+  },
+  {
+   "midi": 28,
+   "arquivo": "notas/mi1.wav"
+  },
+  {
+   "midi": 30,
+   "arquivo": "notas/fa-sustenido1.wav"
+  },
+  {
+   "midi": 32,
+   "arquivo": "notas/sol-sustenido1.wav"
+  },
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 38,
+   "arquivo": "notas/re2.wav"
+  },
+  {
+   "midi": 40,
+   "arquivo": "notas/mi2.wav"
+  },
+  {
+   "midi": 42,
+   "arquivo": "notas/fa-sustenido2.wav"
+  },
+  {
+   "midi": 44,
+   "arquivo": "notas/sol-sustenido2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 54,
+   "arquivo": "notas/fa-sustenido3.wav"
+  },
+  {
+   "midi": 56,
+   "arquivo": "notas/sol-sustenido3.wav"
+  },
+  {
+   "midi": 58,
+   "arquivo": "notas/la-sustenido3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 82,
+   "arquivo": "notas/la-sustenido5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 86,
+   "arquivo": "notas/re6.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  },
+  {
+   "midi": 90,
+   "arquivo": "notas/fa-sustenido6.wav"
+  },
+  {
+   "midi": 92,
+   "arquivo": "notas/sol-sustenido6.wav"
+  },
+  {
+   "midi": 94,
+   "arquivo": "notas/la-sustenido6.wav"
+  },
+  {
+   "midi": 96,
+   "arquivo": "notas/do7.wav"
+  },
+  {
+   "midi": 98,
+   "arquivo": "notas/re7.wav"
+  },
+  {
+   "midi": 100,
+   "arquivo": "notas/mi7.wav"
+  },
+  {
+   "midi": 102,
+   "arquivo": "notas/fa-sustenido7.wav"
+  },
+  {
+   "midi": 104,
+   "arquivo": "notas/sol-sustenido7.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Grand Piano Steinway B",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

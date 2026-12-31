@@ -1,0 +1,76 @@
+{
+ "id": "piano-tx81z",
+ "nome": "Piano TX81Z (Yamaha)",
+ "categoria": "melodico",
+ "tipo": "piano-eletrico",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 36,
+   "arquivo": "notas/do2.wav"
+  },
+  {
+   "midi": 40,
+   "arquivo": "notas/mi2.wav"
+  },
+  {
+   "midi": 44,
+   "arquivo": "notas/sol-sustenido2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 52,
+   "arquivo": "notas/mi3.wav"
+  },
+  {
+   "midi": 56,
+   "arquivo": "notas/sol-sustenido3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 80,
+   "arquivo": "notas/sol-sustenido5.wav"
+  },
+  {
+   "midi": 84,
+   "arquivo": "notas/do6.wav"
+  },
+  {
+   "midi": 88,
+   "arquivo": "notas/mi6.wav"
+  },
+  {
+   "midi": 92,
+   "arquivo": "notas/sol-sustenido6.wav"
+  },
+  {
+   "midi": 96,
+   "arquivo": "notas/do7.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — TX81Z Piano 1",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}

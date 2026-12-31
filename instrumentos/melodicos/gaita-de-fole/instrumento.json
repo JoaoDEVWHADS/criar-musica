@@ -1,0 +1,74 @@
+{
+ "id": "gaita-de-fole",
+ "nome": "Gaita de fole",
+ "categoria": "melodico",
+ "tipo": "gaita-de-fole",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 43,
+   "arquivo": "notas/sol2.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 67,
+   "arquivo": "notas/sol4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 71,
+   "arquivo": "notas/si4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 73,
+   "arquivo": "notas/do-sustenido5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 75,
+   "arquivo": "notas/re-sustenido5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 78,
+   "arquivo": "notas/fa-sustenido5.wav"
+  },
+  {
+   "midi": 79,
+   "arquivo": "notas/sol5.wav"
+  }
+ ],
+ "fonte": "FreePats (freepats.zenvoid.org) — Bagpipe",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://freepats.zenvoid.org/Ethnic/bagpipe.html",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

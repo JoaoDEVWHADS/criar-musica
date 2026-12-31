@@ -1,0 +1,54 @@
+{
+ "id": "fagote",
+ "nome": "Fagote",
+ "categoria": "melodico",
+ "tipo": "fagote",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 34,
+   "arquivo": "notas/la-sustenido1.wav"
+  },
+  {
+   "midi": 37,
+   "arquivo": "notas/do-sustenido2.wav"
+  },
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 46,
+   "arquivo": "notas/la-sustenido2.wav"
+  },
+  {
+   "midi": 48,
+   "arquivo": "notas/do3.wav"
+  },
+  {
+   "midi": 55,
+   "arquivo": "notas/sol3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 63,
+   "arquivo": "notas/re-sustenido4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  }
+ ],
+ "fonte": "VSCO 2 Community Edition, de Versilian Studios",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VSCO-2-CE",
+ "loopInicioMs": 1200,
+ "loopFimMs": 3186
+}

@@ -1,0 +1,54 @@
+{
+ "id": "coro-contralto",
+ "nome": "Coro contralto (vozes reais, \"ah\")",
+ "categoria": "melodico",
+ "tipo": "coro",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 58,
+   "arquivo": "notas/la-sustenido3.wav"
+  },
+  {
+   "midi": 60,
+   "arquivo": "notas/do4.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 64,
+   "arquivo": "notas/mi4.wav"
+  },
+  {
+   "midi": 66,
+   "arquivo": "notas/fa-sustenido4.wav"
+  },
+  {
+   "midi": 68,
+   "arquivo": "notas/sol-sustenido4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 72,
+   "arquivo": "notas/do5.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 76,
+   "arquivo": "notas/mi5.wav"
+  }
+ ],
+ "fonte": "epic-choir de thepok — coro real derivado do VocalSet (Wilkins, Seetharaman, Wahl e Pardo, 2018), vogal \"ah\"",
+ "licenca": "CC BY 4.0",
+ "urlFonte": "https://github.com/thepok/epic-choir",
+ "loopInicioMs": 1200,
+ "loopFimMs": 4200
+}

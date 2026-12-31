@@ -1,0 +1,50 @@
+{
+ "id": "clarinete",
+ "nome": "Clarinete",
+ "categoria": "melodico",
+ "tipo": "clarinete",
+ "sustenta": true,
+ "notas": [
+  {
+   "midi": 50,
+   "arquivo": "notas/re3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 58,
+   "arquivo": "notas/la-sustenido3.wav"
+  },
+  {
+   "midi": 62,
+   "arquivo": "notas/re4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 70,
+   "arquivo": "notas/la-sustenido4.wav"
+  },
+  {
+   "midi": 74,
+   "arquivo": "notas/re5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 82,
+   "arquivo": "notas/la-sustenido5.wav"
+  }
+ ],
+ "fonte": "VSCO 2 Community Edition, de Versilian Studios",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VSCO-2-CE",
+ "loopInicioMs": 1200,
+ "loopFimMs": 3090
+}

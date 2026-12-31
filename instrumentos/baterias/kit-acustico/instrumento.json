@@ -1,0 +1,210 @@
+{
+ "id": "kit-acustico",
+ "nome": "Kit Acústico (bateria real)",
+ "categoria": "bateria",
+ "tipo": "kit",
+ "pecas": [
+  {
+   "id": "bumbo",
+   "nome": "Bumbo acústico",
+   "arquivo": "pecas/bumbo.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — bumbo de bateria acústica (overhead, esteira ligada)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "caixa",
+   "nome": "Caixa acústica",
+   "arquivo": "pecas/caixa.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — caixa acústica, centro (overhead)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "hihat-fechado",
+   "nome": "Hi-hat fechado acústico",
+   "arquivo": "pecas/hihat-fechado.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — hi-hat fechado acústico (overhead)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "hihat-aberto",
+   "nome": "Hi-hat aberto acústico",
+   "arquivo": "pecas/hihat-aberto.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — hi-hat aberto acústico (overhead)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "prato",
+   "nome": "Prato crash acústico",
+   "arquivo": "pecas/prato.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — crash acústico (overhead)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "conducao",
+   "nome": "Prato de condução (ride)",
+   "arquivo": "pecas/conducao.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — ride acústico (overhead)",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "tom-agudo",
+   "nome": "Tom agudo",
+   "arquivo": "pecas/tom-agudo.wav",
+   "temNota": true,
+   "midiBase": 54,
+   "notaMidiPadrao": 54,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — tom agudo, altura aprox. MIDI 54",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "tom-grave",
+   "nome": "Tom grave",
+   "arquivo": "pecas/tom-grave.wav",
+   "temNota": true,
+   "midiBase": 46,
+   "notaMidiPadrao": 46,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — tom grave, altura aprox. MIDI 46",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "timbal-grave",
+   "nome": "Timbal grave",
+   "arquivo": "pecas/timbal-grave.wav",
+   "temNota": true,
+   "midiBase": 53,
+   "notaMidiPadrao": 53,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 14 polegadas (microfone overhead), altura medida aprox. MIDI 53 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "timbal",
+   "nome": "Timbal",
+   "arquivo": "pecas/timbal.wav",
+   "temNota": true,
+   "midiBase": 56,
+   "notaMidiPadrao": 56,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 13 polegadas (microfone overhead), altura medida aprox. MIDI 56 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "timbal-agudo",
+   "nome": "Timbal agudo",
+   "arquivo": "pecas/timbal-agudo.wav",
+   "temNota": true,
+   "midiBase": 61,
+   "notaMidiPadrao": 61,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — timbale de 13 polegadas deslocado +5 semitons por reamostragem, altura aprox. MIDI 61 — aproximação livre do timbal",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "conga",
+   "nome": "Conga",
+   "arquivo": "pecas/conga.wav",
+   "temNota": true,
+   "midiBase": 52,
+   "notaMidiPadrao": 52,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — conga, altura medida aprox. MIDI 52",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "tumba",
+   "nome": "Tumba (conga grave)",
+   "arquivo": "pecas/tumba.wav",
+   "temNota": true,
+   "midiBase": 49,
+   "notaMidiPadrao": 49,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — tumba, altura medida aprox. MIDI 49",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "bongo-agudo",
+   "nome": "Bongô agudo",
+   "arquivo": "pecas/bongo-agudo.wav",
+   "temNota": true,
+   "midiBase": 63,
+   "notaMidiPadrao": 63,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — bongô agudo, altura medida aprox. MIDI 63",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "bongo-grave",
+   "nome": "Bongô grave",
+   "arquivo": "pecas/bongo-grave.wav",
+   "temNota": true,
+   "midiBase": 60,
+   "notaMidiPadrao": 60,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — bongô grave, altura medida aprox. MIDI 60",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "agogo-grave",
+   "nome": "Agogô grave",
+   "arquivo": "pecas/agogo-grave.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — agogô, boca grave",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "agogo-agudo",
+   "nome": "Agogô agudo",
+   "arquivo": "pecas/agogo-agudo.wav",
+   "temNota": false,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Virtuosity Drums/Percussion, Versilian Studios/Karoryfer, bateria de Austin McMahon — agogô, boca aguda",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/sfzinstruments/virtuosity_drums"
+  },
+  {
+   "id": "808",
+   "nome": "808",
+   "arquivo": "pecas/808.wav",
+   "temNota": true,
+   "midiBase": 36,
+   "notaMidiPadrao": 36,
+   "fonte": "Sintetizado por nós para este projeto (sem sample de terceiros) — 808 sintetizado por nós (seno com envelope de altura e saturação suave), afinado na nota indicada",
+   "licenca": "CC0 1.0",
+   "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica"
+  }
+ ],
+ "fonte": "Kit montado por nós com peças livres; fonte de cada peça registrada em pecas[].fonte",
+ "licenca": "CC0 1.0 (peças; ver cada peça)",
+ "urlFonte": "https://github.com/JoaoDEVWHADS/criar-musica",
+ "descricao": "Bateria acústica real (Virtuosity, overhead) com timbal, congas, bongôs e agogô."
+}

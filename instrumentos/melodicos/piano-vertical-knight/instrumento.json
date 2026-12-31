@@ -1,0 +1,104 @@
+{
+ "id": "piano-vertical-knight",
+ "nome": "Piano vertical Knight",
+ "categoria": "melodico",
+ "tipo": "piano-vertical",
+ "sustenta": false,
+ "notas": [
+  {
+   "midi": 21,
+   "arquivo": "notas/la0.wav"
+  },
+  {
+   "midi": 25,
+   "arquivo": "notas/do-sustenido1.wav"
+  },
+  {
+   "midi": 29,
+   "arquivo": "notas/fa1.wav"
+  },
+  {
+   "midi": 33,
+   "arquivo": "notas/la1.wav"
+  },
+  {
+   "midi": 37,
+   "arquivo": "notas/do-sustenido2.wav"
+  },
+  {
+   "midi": 41,
+   "arquivo": "notas/fa2.wav"
+  },
+  {
+   "midi": 45,
+   "arquivo": "notas/la2.wav"
+  },
+  {
+   "midi": 49,
+   "arquivo": "notas/do-sustenido3.wav"
+  },
+  {
+   "midi": 53,
+   "arquivo": "notas/fa3.wav"
+  },
+  {
+   "midi": 57,
+   "arquivo": "notas/la3.wav"
+  },
+  {
+   "midi": 61,
+   "arquivo": "notas/do-sustenido4.wav"
+  },
+  {
+   "midi": 65,
+   "arquivo": "notas/fa4.wav"
+  },
+  {
+   "midi": 69,
+   "arquivo": "notas/la4.wav"
+  },
+  {
+   "midi": 73,
+   "arquivo": "notas/do-sustenido5.wav"
+  },
+  {
+   "midi": 77,
+   "arquivo": "notas/fa5.wav"
+  },
+  {
+   "midi": 81,
+   "arquivo": "notas/la5.wav"
+  },
+  {
+   "midi": 85,
+   "arquivo": "notas/do-sustenido6.wav"
+  },
+  {
+   "midi": 89,
+   "arquivo": "notas/fa6.wav"
+  },
+  {
+   "midi": 93,
+   "arquivo": "notas/la6.wav"
+  },
+  {
+   "midi": 97,
+   "arquivo": "notas/do-sustenido7.wav"
+  },
+  {
+   "midi": 101,
+   "arquivo": "notas/fa7.wav"
+  },
+  {
+   "midi": 105,
+   "arquivo": "notas/la7.wav"
+  },
+  {
+   "midi": 108,
+   "arquivo": "notas/do8.wav"
+  }
+ ],
+ "fonte": "Versilian Community Sample Library (VCSL), de Sam Gossner/Versilian Studios e contribuidores — Upright Piano Knight, amostrado por Simon Dalzell (Ivy Audio)",
+ "licenca": "CC0 1.0",
+ "urlFonte": "https://github.com/sgossner/VCSL"
+}
