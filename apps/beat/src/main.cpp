@@ -15,7 +15,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cwchar>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -105,6 +107,86 @@ std::wstring pastaInstrumentosLocais() {
 }
 
 // ------------------------------------------------------------------
+// Log em arquivo, do jeito que o João especificou: pasta "log" ao
+// lado do executável, dentro dela o arquivo "log.log". A cada
+// abertura do aplicativo o log.log é limpo e regravado do zero —
+// só a sessão atual fica no arquivo, pra ele mandar o arquivo
+// quando algo der errado. Uma linha por evento, com data e hora.
+// Teto de segurança dentro da sessão (loop de erro não estoura o
+// disco): ao passar de 5 MB o arquivo recomeça do zero com um
+// aviso, mantendo os eventos mais recentes. Sem dados pessoais:
+// caminhos de arquivo entram só pelo nome, nunca pela pasta do
+// usuário.
+// ------------------------------------------------------------------
+std::wstring pastaLogs() { return pastaDoExe() + L"\\log"; }
+std::wstring caminhoLog() { return pastaLogs() + L"\\log.log"; }
+
+constexpr long long kLimiteLogBytes = 5 * 1024 * 1024; // teto da sessão
+std::mutex g_logMutex;
+std::FILE* g_logArquivo = nullptr;
+long long g_logTamanho = 0;
+
+// Chamado com o mutex do log já travado.
+void aplicarTetoLogSePreciso() {
+    if (!g_logArquivo || g_logTamanho < kLimiteLogBytes) return;
+    std::fclose(g_logArquivo);
+    g_logArquivo = nullptr;
+    _wfopen_s(&g_logArquivo, caminhoLog().c_str(), L"wb");
+    g_logTamanho = 0;
+    if (g_logArquivo) {
+        const char* aviso =
+            "Log reiniciado pelo teto de seguranca da sessao "
+            "(5 MB); os eventos anteriores desta abertura foram "
+            "descartados.\r\n";
+        std::fwrite(aviso, 1, std::strlen(aviso), g_logArquivo);
+        std::fflush(g_logArquivo);
+        g_logTamanho = static_cast<long long>(std::strlen(aviso));
+    }
+}
+
+void abrirLog() {
+    std::lock_guard<std::mutex> trava(g_logMutex);
+    if (g_logArquivo) return;
+    CreateDirectoryW(pastaLogs().c_str(), nullptr);
+    // Abriu, limpou: "wb" apaga o log da sessão anterior.
+    _wfopen_s(&g_logArquivo, caminhoLog().c_str(), L"wb");
+    g_logTamanho = 0;
+}
+
+void registrarLog(const std::wstring& mensagem) {
+    std::lock_guard<std::mutex> trava(g_logMutex);
+    if (!g_logArquivo) return;
+    SYSTEMTIME agora{};
+    GetLocalTime(&agora);
+    wchar_t carimbo[64] = {};
+    swprintf_s(carimbo, L"[%04d-%02d-%02d %02d:%02d:%02d.%03d] ",
+               agora.wYear, agora.wMonth, agora.wDay, agora.wHour,
+               agora.wMinute, agora.wSecond, agora.wMilliseconds);
+    const std::string linha = paraUtf8(std::wstring(carimbo) + mensagem) +
+                              "\r\n";
+    std::fwrite(linha.data(), 1, linha.size(), g_logArquivo);
+    std::fflush(g_logArquivo); // sobrevive a travamento/fechamento brusco
+    g_logTamanho += static_cast<long long>(linha.size());
+    aplicarTetoLogSePreciso();
+}
+
+void fecharLog() {
+    std::lock_guard<std::mutex> trava(g_logMutex);
+    if (g_logArquivo) {
+        std::fclose(g_logArquivo);
+        g_logArquivo = nullptr;
+    }
+}
+
+// Só o nome do arquivo, sem a pasta (que pode ter o nome do
+// usuário): pro log não carregar dado pessoal.
+std::wstring nomeArquivoSo(const std::wstring& caminho) {
+    const std::size_t barra = caminho.find_last_of(L"\\/");
+    return barra == std::wstring::npos ? caminho
+                                       : caminho.substr(barra + 1);
+}
+
+// ------------------------------------------------------------------
 // Reprodução com waveOut (buffer renderizado inteiro). No modo
 // contínuo são dois buffers enfileirados: enquanto um toca, o outro
 // já está pronto com o próximo ciclo; quando um termina, ele é
@@ -123,6 +205,12 @@ struct Reproducao {
     SlotReproducao slots[2];
     bool tocando = false;
     bool continuo = false;
+    // Geração da reprodução atual: cada início/parada avança. O
+    // aviso de fim de buffer (MM_WOM_DONE) carrega a geração no
+    // dwUser do cabeçalho; aviso velho, de uma reprodução já
+    // parada, é ignorado em vez de fechar a reprodução nova que
+    // reusou a mesma estrutura.
+    unsigned long geracao = 0;
 };
 
 struct App {
@@ -167,9 +255,27 @@ struct App {
     Reproducao reproducao;
     Reproducao previa;
     // Mixagem re-renderizada depois de uma alteração, esperando o
-    // próximo ciclo do contínuo pra entrar.
-    std::vector<float> mixagemPendente;
+    // próximo ciclo do contínuo pra entrar. Já convertida pra
+    // int16 na thread de renderização, pra troca de ciclo na
+    // interface ser só uma cópia rápida.
+    std::vector<std::int16_t> mixagemPendente;
     bool mixagemPendentePronta = false;
+    // Re-renderização do ciclo do Tocar continuamente numa thread
+    // separada: renderizar o projeto inteiro na thread da
+    // interface congelava a janela (o NVDA não anunciava o passo
+    // da seta, a reposição do buffer de áudio atrasava e o tempo
+    // do ciclo engasgava; apertos/repetições enfileirados durante
+    // a travada aplicavam em rajada ao destravar, pulando duas
+    // notas de uma vez). Uma renderização por vez no catálogo,
+    // serializada com a carga assíncrona: quem vai tocar, exportar,
+    // carregar ou recarregar espera ela antes (aguardarCarga).
+    std::thread threadRenderContinuo;
+    bool renderContinuoEmAndamento = false;
+    std::vector<std::int16_t> mixagemRenderizada;
+    unsigned long long sequenciaRenderSolicitada = 0;
+    unsigned long long sequenciaRenderConcluida = 0;
+    unsigned long long sequenciaRenderAceita = 0;
+    long long tempoRenderMs = 0; // duração da última re-renderização
 
     // Carregamento preguiçoso: na abertura só os manifestos entram
     // (catálogo grande, abertura rápida). O WAV de um instrumento
@@ -181,6 +287,10 @@ struct App {
     std::thread threadCarga;
     bool cargaEmAndamento = false;
     std::string cargaInstrumentoId;
+    // Próxima carga esperando a atual terminar (adicionar um
+    // segundo instrumento enquanto o primeiro ainda carrega não
+    // pode travar a interface esperando na thread principal).
+    std::string cargaPendenteId;
     std::wstring cargaInstrumentoNome;
     std::vector<std::string> cargaAvisos; // lido só depois do join
     std::wstring statusAposCarga;
@@ -208,13 +318,22 @@ bool enfileirarSlot(Reproducao& reproducao, int indice) {
     slot.cabecalho.lpData = reinterpret_cast<LPSTR>(slot.dados.data());
     slot.cabecalho.dwBufferLength =
         static_cast<DWORD>(slot.dados.size() * sizeof(std::int16_t));
-    if (waveOutPrepareHeader(reproducao.saida, &slot.cabecalho,
-                             sizeof(slot.cabecalho)) != MMSYSERR_NOERROR) {
+    slot.cabecalho.dwUser = reproducao.geracao;
+    MMRESULT resultado = waveOutPrepareHeader(
+        reproducao.saida, &slot.cabecalho, sizeof(slot.cabecalho));
+    if (resultado != MMSYSERR_NOERROR) {
+        registrarLog(L"ERRO ao preparar buffer de som (codigo " +
+                     std::to_wstring(resultado) + L", " +
+                     std::to_wstring(slot.dados.size()) +
+                     L" amostras).");
         return false;
     }
     slot.naFila = true;
-    if (waveOutWrite(reproducao.saida, &slot.cabecalho,
-                     sizeof(slot.cabecalho)) != MMSYSERR_NOERROR) {
+    resultado = waveOutWrite(reproducao.saida, &slot.cabecalho,
+                             sizeof(slot.cabecalho));
+    if (resultado != MMSYSERR_NOERROR) {
+        registrarLog(L"ERRO ao enfileirar buffer de som (codigo " +
+                     std::to_wstring(resultado) + L").");
         slot.naFila = false;
         waveOutUnprepareHeader(reproducao.saida, &slot.cabecalho,
                                sizeof(slot.cabecalho));
@@ -224,9 +343,17 @@ bool enfileirarSlot(Reproducao& reproducao, int indice) {
 }
 
 void pararReproducao(Reproducao& reproducao) {
-    if (!reproducao.saida) return;
+    // O estado SEMPRE volta ao zero, mesmo sem dispositivo aberto:
+    // tocando=true com saida=nullptr era um estado morto do qual
+    // nem desmarcar/marcar o contínuo nem o botão Tocar saíam — só
+    // fechando e reabrindo o aplicativo.
     reproducao.tocando = false;
     reproducao.continuo = false;
+    ++reproducao.geracao; // invalida avisos de fim já enfileirados
+    if (!reproducao.saida) {
+        for (SlotReproducao& slot : reproducao.slots) slot.naFila = false;
+        return;
+    }
     waveOutReset(reproducao.saida);
     for (SlotReproducao& slot : reproducao.slots) {
         slot.naFila = false;
@@ -237,14 +364,11 @@ void pararReproducao(Reproducao& reproducao) {
     }
     waveOutClose(reproducao.saida);
     reproducao.saida = nullptr;
-    // Descarta avisos de fim já enfileirados, pra um aviso velho não
-    // fechar a próxima reprodução que usar a mesma estrutura.
-    if (g_app.window) {
-        MSG msg{};
-        while (PeekMessageW(&msg, g_app.window, MM_WOM_DONE, MM_WOM_DONE,
-                            PM_REMOVE)) {
-        }
-    }
+    // Sem descartar mensagens MM_WOM_DONE da fila: o descarte
+    // comia também o aviso da OUTRA reprodução (prévia x contínuo
+    // compartilham a janela), e o slot dela nunca era reposto — o
+    // contínuo parava sozinho mexendo nos controles. Aviso velho
+    // agora é reconhecido pela geração no dwUser e ignorado.
 }
 
 bool iniciarReproducao(Reproducao& reproducao,
@@ -258,12 +382,18 @@ bool iniciarReproducao(Reproducao& reproducao,
     formato.wBitsPerSample = 16;
     formato.nBlockAlign = 4;
     formato.nAvgBytesPerSec = kSampleRate * 4;
-    if (waveOutOpen(&reproducao.saida, WAVE_MAPPER, &formato,
-                    reinterpret_cast<DWORD_PTR>(g_app.window), 0,
-                    CALLBACK_WINDOW) != MMSYSERR_NOERROR) {
+    const MMRESULT abertura = waveOutOpen(
+        &reproducao.saida, WAVE_MAPPER, &formato,
+        reinterpret_cast<DWORD_PTR>(g_app.window), 0, CALLBACK_WINDOW);
+    if (abertura != MMSYSERR_NOERROR) {
+        registrarLog(L"ERRO ao abrir a saida de som (codigo " +
+                     std::to_wstring(abertura) + L").");
         reproducao.saida = nullptr;
+        reproducao.tocando = false;
+        reproducao.continuo = false;
         return false;
     }
+    ++reproducao.geracao;
     converterParaInt16(estereo, reproducao.slots[0].dados);
     reproducao.continuo = continuo;
     reproducao.tocando = true;
@@ -565,6 +695,7 @@ enum class TipoControle {
     BotaoSalvar,
     BotaoAbrir,
     BotaoLimpar,
+    BotaoAbrirLogs,
 };
 
 struct Controle {
@@ -587,6 +718,12 @@ struct Controle {
     FaixaDeslizante faixa;
     int margemExpansao = 0;
     int passoExpansao = 1;
+    int passoPagina = 1;
+    // true entre o arrasto do mouse (TB_THUMBTRACK) e o soltar
+    // (TB_ENDTRACK): só o fim do arrasto anuncia a duração nova no
+    // status. Passo de teclado não anuncia, pra não interromper a
+    // leitura do valor pelo NVDA a cada seta.
+    bool arrastandoMouse = false;
     bool expansaoPendenteAnuncio = false;
     bool expansaoJaAnunciada = false;
 };
@@ -722,6 +859,7 @@ int adicionarTrack(const std::wstring& nome, int minimoReferencia,
     controle.semLimite = semLimite;
     controle.margemExpansao = margemExpansao;
     controle.passoExpansao = passoExpansao;
+    controle.passoPagina = passoPagina;
     controle.faixa = semLimite
                          ? faixaDeslizanteParaValor(minimoReferencia,
                                                     maximoReferencia, valor,
@@ -1183,6 +1321,8 @@ void construirInterface() {
     adicionarBotao(L"Salvar projeto", TipoControle::BotaoSalvar, "salvar");
     adicionarBotao(L"Abrir projeto", TipoControle::BotaoAbrir, "abrir");
     adicionarBotao(L"Limpar tudo", TipoControle::BotaoLimpar, "limpar");
+    adicionarBotao(L"Abrir pasta de logs", TipoControle::BotaoAbrirLogs,
+                   "abrir-logs");
     g_app.contentHeight = g_y + 12;
 }
 
@@ -1444,6 +1584,7 @@ void lerInterface() {
 // última, com o valor atual da nota/peça) e toca ao ficar pronto.
 // ------------------------------------------------------------------
 constexpr UINT kMensagemCargaPronta = WM_APP + 1;
+constexpr UINT kMensagemRenderContinuoPronto = WM_APP + 2;
 
 void previaEvento(int instrumento, int evento);
 bool tentarIniciarContinuo();
@@ -1479,13 +1620,26 @@ std::wstring consumirAvisoCarga() {
     return texto;
 }
 
+// Espera a re-renderização do contínuo terminar. O catálogo só
+// aceita uma carga/renderização por vez: tocar, exportar, carregar
+// instrumento ou recarregar o catálogo esperam ela antes de mexer
+// no catálogo na thread da interface.
+void aguardarRenderContinuo() {
+    if (g_app.threadRenderContinuo.joinable()) {
+        g_app.threadRenderContinuo.join();
+    }
+    g_app.renderContinuoEmAndamento = false;
+}
+
 // Espera a carga assíncrona terminar (tocar/exportar/fechar/
 // recarregar catálogo). Cancela prévia pendente e status adiado:
 // quem chamou coloca o status final. Avisos ficam em cargaAvisos
 // pra consumirAvisoCarga.
 void aguardarCarga() {
+    aguardarRenderContinuo();
     if (g_app.threadCarga.joinable()) g_app.threadCarga.join();
     g_app.cargaEmAndamento = false;
+    g_app.cargaPendenteId.clear();
     g_app.previaPendente = false;
     g_app.continuoAguardandoCarga = false;
     g_app.statusAposCarga.clear();
@@ -1494,19 +1648,24 @@ void aguardarCarga() {
 // Começa a ler os WAVs do instrumento numa thread, anunciando
 // "Carregando instrumento..." no status. Devolve false se já está
 // em cache (ou não existe): aí é só usar. Se já está carregando
-// este mesmo, devolve true sem repetir o anúncio; se é outro,
-// espera ele terminar primeiro (uma carga por vez).
+// este mesmo, devolve true sem repetir o anúncio; se é outro (ou
+// o ciclo do contínuo está re-renderizando), entra na fila e
+// começa sozinho quando a vez chegar — nunca espera na thread da
+// interface, pra adicionar um segundo instrumento/batida não
+// travar o aplicativo.
 bool iniciarCargaAssincrona(const std::string& instrumentoId,
                             bool preservarStatus = false) {
     const InstrumentoDef* def = g_app.catalogo.porId(instrumentoId);
     if (!def || def->samplesTentados || !g_app.window) return false;
-    if (g_app.cargaEmAndamento) {
-        if (g_app.cargaInstrumentoId == instrumentoId) return true;
-        aguardarCarga();
-        // Pode ter entrado no cache enquanto esperava (descarte/
-        // recarga): confere de novo antes de anunciar.
-        def = g_app.catalogo.porId(instrumentoId);
-        if (!def || def->samplesTentados) return false;
+    if (g_app.cargaEmAndamento || g_app.renderContinuoEmAndamento) {
+        if (g_app.cargaEmAndamento &&
+            g_app.cargaInstrumentoId == instrumentoId) {
+            return true;
+        }
+        g_app.cargaPendenteId = instrumentoId;
+        registrarLog(L"Carga do instrumento " + paraWide(instrumentoId) +
+                     L" na fila (outra carga/renderizacao em andamento).");
+        return true;
     }
     g_app.cargaInstrumentoId = instrumentoId;
     g_app.cargaInstrumentoNome = paraWide(nomeExibicaoInstrumento(*def));
@@ -1519,6 +1678,8 @@ bool iniciarCargaAssincrona(const std::string& instrumentoId,
                   : carregando);
     if (g_app.window) UpdateWindow(g_app.window);
     const std::vector<std::string> protegidos = idsInstrumentosProjeto();
+    registrarLog(L"Carregando instrumento " + g_app.cargaInstrumentoNome +
+                 L" (id " + paraWide(instrumentoId) + L").");
     g_app.cargaEmAndamento = true;
     g_app.threadCarga = std::thread([instrumentoId, protegidos]() {
         const ResultadoCargaInstrumento carga = garantirInstrumentoCarregado(
@@ -1573,6 +1734,14 @@ void aoCargaPronta() {
     const int previaInstrumento = g_app.previaPendenteInstrumento;
     const int previaEventoIndice = g_app.previaPendenteEvento;
     g_app.previaPendente = false;
+    registrarLog(L"Instrumento pronto: " + nome + L"." +
+                 (aviso.empty() ? L"" : L" Aviso:" + aviso));
+    // Carga que estava na fila começa agora, sem travar nada.
+    if (!g_app.cargaPendenteId.empty()) {
+        const std::string pendente = g_app.cargaPendenteId;
+        g_app.cargaPendenteId.clear();
+        iniciarCargaAssincrona(pendente, true);
+    }
     // Contínuo marcado esperando (ou que perdeu a espera porque
     // outra carga passou na frente): tenta começar agora que este
     // instrumento ficou pronto.
@@ -1606,15 +1775,16 @@ void previaEvento(int instrumento, int evento) {
     InstrumentoProjeto copia =
         g_app.projeto.instrumentos[static_cast<std::size_t>(instrumento)];
     if (evento < 0 || evento >= static_cast<int>(copia.eventos.size())) return;
-    // Carga de outro instrumento em andamento: espera ela (uma
-    // carga/renderização por vez no catálogo) antes desta prévia.
-    if (g_app.cargaEmAndamento &&
-        copia.instrumentoId != g_app.cargaInstrumentoId) {
-        const std::wstring nomeAnterior = g_app.cargaInstrumentoNome;
-        aguardarCarga();
-        const std::wstring aviso = consumirAvisoCarga();
-        if (!aviso.empty()) {
-            SetStatus(L"Instrumento " + nomeAnterior + L" pronto." + aviso);
+    // Carga/renderização em andamento: a prévia fica pendente e
+    // toca quando ficar pronto, sem esperar na thread da
+    // interface (adicionar batida/instrumento não trava).
+    if (g_app.cargaEmAndamento || g_app.renderContinuoEmAndamento) {
+        if (iniciarCargaAssincrona(copia.instrumentoId, true) ||
+            g_app.cargaEmAndamento || g_app.renderContinuoEmAndamento) {
+            g_app.previaPendente = true;
+            g_app.previaPendenteInstrumento = instrumento;
+            g_app.previaPendenteEvento = evento;
+            return;
         }
     }
     // Primeira prévia de instrumento ainda não lido: carrega numa
@@ -1709,6 +1879,12 @@ bool tentarIniciarContinuo() {
         g_app.continuoAguardandoCarga = true;
         return false;
     }
+    if (g_app.renderContinuoEmAndamento) {
+        // Re-renderização anterior ainda na thread: tenta de novo
+        // daqui a pouco, sem travar a interface esperando.
+        if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 100, nullptr);
+        return false;
+    }
     std::vector<std::string> avisosCarga;
     const std::vector<float> mixagem =
         renderizar(g_app.projeto, g_app.catalogo, false, &avisosCarga);
@@ -1719,6 +1895,9 @@ bool tentarIniciarContinuo() {
         SetStatus(L"Não consegui abrir a saída de som do Windows.");
         return false;
     }
+    registrarLog(L"Tocar continuamente comecou: " + descricaoSelecao() +
+                 L", ciclo de " + std::to_wstring(duracaoTotalAtual()) +
+                 L" ms.");
     SetStatus(L"Tocando continuamente " + descricaoSelecao() + L". " +
               fraseDuracaoTotal() +
               L" Cada alteração que você fizer entra no próximo ciclo, "
@@ -1727,21 +1906,22 @@ bool tentarIniciarContinuo() {
     return true;
 }
 
-// Toda alteração chama isto: se o contínuo está tocando, agenda um
-// re-render com debounce curto pra entrar no próximo ciclo; se está
-// marcado esperando, tenta começar.
+// Toda alteração chama isto: com o contínuo marcado, agenda com
+// debounce curto — tocando, re-renderiza pra entrar no próximo
+// ciclo; marcado esperando (projeto vazio ou seleção sem som),
+// tenta começar. O debounce vale pros dois: mexer nas setas passo
+// a passo não dispara uma renderização do projeto inteiro a cada
+// passo na thread da interface.
 void agendarAtualizacaoContinua() {
     if (!g_app.projeto.tocarContinuamente) return;
-    if (!g_app.reproducao.tocando) {
-        tentarIniciarContinuo();
-        return;
-    }
     if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 250, nullptr);
 }
 
 void aoTimerContinuo() {
     KillTimer(g_app.window, kTimerContinuo);
-    if (!g_app.projeto.tocarContinuamente || !g_app.reproducao.tocando) {
+    if (!g_app.projeto.tocarContinuamente) return;
+    if (!g_app.reproducao.tocando) {
+        tentarIniciarContinuo();
         return;
     }
     lerInterface();
@@ -1758,15 +1938,80 @@ void aoTimerContinuo() {
         if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 250, nullptr);
         return;
     }
+    if (g_app.renderContinuoEmAndamento) {
+        // Já tem uma re-renderização na thread: espera ela e tenta
+        // de novo com o estado mais recente, sem enfileirar outra.
+        if (g_app.window) SetTimer(g_app.window, kTimerContinuo, 100, nullptr);
+        return;
+    }
     // Mesmo se a seleção ficar sem som, o ciclo continua (silêncio)
     // e volta a soar quando houver instrumento audível de novo.
-    // Em cache, renderizar não relê disco a cada ciclo.
-    g_app.mixagemPendente =
-        renderizar(g_app.projeto, g_app.catalogo, false);
+    // Em cache, renderizar não relê disco a cada ciclo. A
+    // renderização roda numa thread separada, sobre uma cópia do
+    // projeto: a interface continua respondendo às setas e o NVDA
+    // anuncia cada passo na hora, sem apertos enfileirados
+    // aplicando em rajada depois de uma travada.
+    const Projeto copia = g_app.projeto;
+    const unsigned long long sequencia =
+        ++g_app.sequenciaRenderSolicitada;
+    registrarLog(L"Re-renderizando o ciclo do continuo (numero " +
+                 std::to_wstring(sequencia) + L", ciclo de " +
+                 std::to_wstring(duracaoProjetoMs(copia)) +
+                 L" ms) em thread separada.");
+    g_app.renderContinuoEmAndamento = true;
+    g_app.threadRenderContinuo = std::thread([copia, sequencia]() {
+        const ULONGLONG comeco = GetTickCount64();
+        const std::vector<float> mixagem =
+            renderizar(copia, g_app.catalogo, false);
+        converterParaInt16(mixagem, g_app.mixagemRenderizada);
+        g_app.tempoRenderMs =
+            static_cast<long long>(GetTickCount64() - comeco);
+        g_app.sequenciaRenderConcluida = sequencia;
+        if (g_app.window) {
+            PostMessageW(g_app.window, kMensagemRenderContinuoPronto, 0, 0);
+        }
+    });
+}
+
+// A thread terminou: a mixagem nova entra no próximo ciclo. Se ele
+// parou o contínuo no meio, descarta; se uma renderização mais
+// nova já foi aceita, esta (velha) não sobrescreve.
+void aoRenderContinuoPronto() {
+    if (!g_app.renderContinuoEmAndamento) return; // já esperada
+    if (g_app.threadRenderContinuo.joinable()) {
+        g_app.threadRenderContinuo.join();
+    }
+    g_app.renderContinuoEmAndamento = false;
+    registrarLog(L"Re-renderizacao do ciclo pronta (numero " +
+                 std::to_wstring(g_app.sequenciaRenderConcluida) +
+                 L", levou " + std::to_wstring(g_app.tempoRenderMs) +
+                 L" ms).");
+    if (!g_app.cargaPendenteId.empty()) {
+        const std::string pendente = g_app.cargaPendenteId;
+        g_app.cargaPendenteId.clear();
+        iniciarCargaAssincrona(pendente, true);
+    }
+    if (g_app.previaPendente &&
+        !(g_app.projeto.tocarContinuamente && g_app.reproducao.tocando)) {
+        const int instrumento = g_app.previaPendenteInstrumento;
+        const int evento = g_app.previaPendenteEvento;
+        g_app.previaPendente = false;
+        previaEvento(instrumento, evento);
+    }
+    if (!g_app.projeto.tocarContinuamente || !g_app.reproducao.tocando) {
+        return;
+    }
+    if (g_app.sequenciaRenderConcluida < g_app.sequenciaRenderAceita) {
+        return;
+    }
+    g_app.sequenciaRenderAceita = g_app.sequenciaRenderConcluida;
+    g_app.mixagemPendente = std::move(g_app.mixagemRenderizada);
+    g_app.mixagemRenderizada.clear();
     g_app.mixagemPendentePronta = true;
 }
 
 void aoParar() {
+    registrarLog(L"Parar apertado.");
     pararReproducao(g_app.reproducao);
     pararReproducao(g_app.previa);
     if (g_app.window) KillTimer(g_app.window, kTimerContinuo);
@@ -1988,10 +2233,16 @@ void aoConfirmarLocal() {
                                    bateria ? "bateria" : "melodico",
                                    arquivosUtf8, g_app.notaBaseLocal,
                                    resultado, erro, avisos)) {
+        registrarLog(L"ERRO ao importar instrumento do computador: " +
+                     paraWide(erro));
         focarChave("confirmar-local");
         SetStatus(paraWide(erro));
         return;
     }
+    registrarLog(L"Instrumento do computador importado: categoria " +
+                 std::wstring(bateria ? L"bateria" : L"melodico") + L", " +
+                 std::to_wstring(resultado.totalArquivos) +
+                 L" arquivo(s) WAV.");
     // Recarrega fábrica + locais: o instrumento novo já entra nas
     // caixas de combinação, marcado "(meu computador)".
     carregarCatalogoApp();
@@ -2106,9 +2357,13 @@ void aoTocar() {
     }
     pararReproducao(g_app.previa);
     if (!iniciarReproducao(g_app.reproducao, mixagem, false)) {
+        registrarLog(L"ERRO: nao consegui abrir a saida de som do "
+                     L"Windows ao tocar.");
         SetStatus(L"Não consegui abrir a saída de som do Windows.");
         return;
     }
+    registrarLog(L"Tocando (uma vez) " + descricaoSelecao() + L", ciclo de " +
+                 std::to_wstring(duracaoTotalAtual()) + L" ms.");
     SetStatus(L"Tocando " + descricaoSelecao() + L". " +
               fraseDuracaoTotal() +
               L" Aperte Parar para parar." + avisoTeto(false) + avisoCarga);
@@ -2144,9 +2399,16 @@ void aoExportar() {
     const std::wstring avisoCarga = prepararComStatus(g_app.projeto, true);
     std::wstring erro;
     if (!exportarArquivo(g_app.projeto, g_app.catalogo, caminho, erro)) {
+        registrarLog(L"ERRO ao exportar: " + erro);
         SetStatus(erro + avisoCarga);
         return;
     }
+    registrarLog(L"Exportado o projeto inteiro em " +
+                 std::wstring(mp3 ? L"MP3" : L"WAV") + L" para o arquivo " +
+                 nomeArquivoSo(caminho) + L" (" +
+                 std::to_wstring(g_app.projeto.instrumentos.size()) +
+                 L" instrumento(s), ciclo de " +
+                 std::to_wstring(duracaoTotalAtual()) + L" ms).");
     SetStatus(L"Exportado o projeto inteiro, todos os instrumentos "
               L"alinhados, em " +
               std::wstring(mp3 ? L"MP3" : L"WAV") + L" para " + caminho +
@@ -2166,9 +2428,12 @@ void aoSalvar() {
     if (!terminaCom(caminho, L".json")) caminho += L".json";
     std::string erro;
     if (!salvarProjeto(paraUtf8(caminho), g_app.projeto, erro)) {
+        registrarLog(L"ERRO ao salvar projeto: " + paraWide(erro));
         SetStatus(paraWide(erro));
         return;
     }
+    registrarLog(L"Projeto salvo no arquivo " + nomeArquivoSo(caminho) +
+                 L".");
     SetStatus(L"Projeto salvo em " + caminho + L".");
 }
 
@@ -2184,9 +2449,15 @@ void aoAbrir() {
     Projeto aberto;
     std::string erro;
     if (!abrirProjeto(paraUtf8(caminho), aberto, erro)) {
+        registrarLog(L"ERRO ao abrir projeto " + nomeArquivoSo(caminho) +
+                     L": " + paraWide(erro));
         SetStatus(L"Não consegui abrir esse projeto: " + paraWide(erro));
         return;
     }
+    registrarLog(L"Projeto aberto do arquivo " + nomeArquivoSo(caminho) +
+                 L" (" +
+                 std::to_wstring(aberto.instrumentos.size()) +
+                 L" instrumento(s)).");
     pararReproducao(g_app.reproducao);
     pararReproducao(g_app.previa);
     g_app.previaPendente = false;
@@ -2260,6 +2531,11 @@ void aoConfirmarAdicionar() {
     const int indice =
         static_cast<int>(g_app.projeto.instrumentos.size()) - 1;
     g_app.painelAdicionarAberto = false;
+    registrarLog(L"Instrumento adicionado: " + nomeExibicao(indice) +
+                 L" (id " + paraWide(instrumento.instrumentoId) +
+                 L", categoria " + paraWide(categoria) + L"). Total: " +
+                 std::to_wstring(g_app.projeto.instrumentos.size()) +
+                 L" instrumento(s).");
     reconstruir(chaveInst(indice, "tocar"));
     agendarAtualizacaoContinua();
     SetStatus(nomeExibicao(indice) + L" adicionado. Aperte " +
@@ -2321,6 +2597,14 @@ void aoAdicionarEvento(int instrumento) {
     }
     inst.eventos.push_back(evento);
     const int indice = static_cast<int>(inst.eventos.size()) - 1;
+    registrarLog(std::wstring(bateria ? L"Batida adicionada ao "
+                                      : L"Nota adicionada ao ") +
+                 nomeExibicao(instrumento) + L": " +
+                 (bateria ? paraWide(evento.pecaId)
+                          : paraWide(nomeNota(evento.midi))) +
+                 L", comeca em " + std::to_wstring(evento.inicioMs) +
+                 L" ms, duracao " + std::to_wstring(evento.duracaoMs) +
+                 L" ms.");
     reconstruir(bateria ? chaveEv(instrumento, indice, "peca")
                         : chaveEv(instrumento, indice, "nota-track"));
     SetStatus(std::wstring(bateria ? L"Batida " : L"Nota ") +
@@ -2343,6 +2627,10 @@ void aoRemoverEvento(int instrumento, int evento) {
         g_app.projeto.instrumentos[static_cast<std::size_t>(instrumento)];
     if (evento < 0 || evento >= static_cast<int>(inst.eventos.size())) return;
     const bool bateria = inst.categoria == "bateria";
+    registrarLog(std::wstring(bateria ? L"Batida removida do "
+                                      : L"Nota removida do ") +
+                 nomeExibicao(instrumento) + L" (era a " +
+                 std::to_wstring(evento + 1) + L").");
     g_app.previaPendente = false; // índices mudam com a remoção
     inst.eventos.erase(inst.eventos.begin() + evento);
     reconstruir(chaveInst(instrumento, "adicionar-evento"));
@@ -2358,6 +2646,7 @@ void aoRemoverInstrumento(int instrumento) {
         return;
     }
     const std::wstring nome = nomeExibicao(instrumento);
+    registrarLog(L"Instrumento removido: " + nome + L".");
     g_app.previaPendente = false; // índices mudam com a remoção
     g_app.statusAposCarga.clear();
     g_app.projeto.instrumentos.erase(g_app.projeto.instrumentos.begin() +
@@ -2486,6 +2775,9 @@ void atualizarRotuloEPar(Controle& controle, bool veioDoEdit,
     if (ehDeslizador(controle)) {
         SetWindowTextW(controle.hwnd, rotulo.c_str());
         if (expandirFaixa) expandirFaixaSePreciso(controle);
+        // Valor aceito mais recente do deslizador: é a referência
+        // do próximo passo de teclado (um aperto, um passo).
+        controle.ultimoValor = valor;
         if (controle.par) {
             SetWindowTextW(controle.par, textoValorEdit(controle).c_str());
         }
@@ -2496,6 +2788,7 @@ void atualizarRotuloEPar(Controle& controle, bool veioDoEdit,
             // nunca corta o valor digitado.
             expandirFaixaSePreciso(*track);
             SendMessageW(controle.par, TBM_SETPOS, TRUE, valor);
+            track->ultimoValor = valor;
         }
         if (!veioDoEdit) {
             SetWindowTextW(controle.hwnd, textoValorEdit(controle).c_str());
@@ -2690,6 +2983,17 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
         case TipoControle::BotaoAbrir:
             if (notificacao == BN_CLICKED) aoAbrir();
             return;
+        case TipoControle::BotaoAbrirLogs: {
+            if (notificacao != BN_CLICKED) return;
+            CreateDirectoryW(pastaLogs().c_str(), nullptr);
+            registrarLog(L"Pasta de logs aberta pelo botao.");
+            ShellExecuteW(g_app.window, L"open", pastaLogs().c_str(),
+                          nullptr, nullptr, SW_SHOWNORMAL);
+            SetStatus(L"Pasta de logs aberta. O arquivo log.log, "
+                      L"dentro da pasta log ao lado do aplicativo, "
+                      L"tem o registro desta abertura.");
+            return;
+        }
         case TipoControle::BotaoLimpar:
             if (notificacao != BN_CLICKED) return;
             pararReproducao(g_app.reproducao);
@@ -2707,6 +3011,7 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
             g_app.painelAdicionarAberto = false;
             g_app.painelLocalAberto = false;
             g_app.scrollPos = 0;
+            registrarLog(L"Limpar tudo: projeto esvaziado.");
             reconstruir("adicionar-instrumento");
             SetStatus(std::wstring(kStatusVazio) + L" " +
                       fraseDuracaoTotal() +
@@ -2727,6 +3032,8 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 SendMessageW(controle->hwnd, BM_GETCHECK, 0, 0) ==
                 BST_CHECKED;
             g_app.projeto.tocarContinuamente = marcado;
+            registrarLog(marcado ? L"Tocar continuamente LIGADO."
+                                 : L"Tocar continuamente DESLIGADO.");
             if (marcado) {
                 lerInterface();
                 g_app.projeto.tocarContinuamente = true;
@@ -2850,6 +3157,9 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 }
             } else if (notificacao == EN_KILLFOCUS) {
                 if (dentro) {
+                    registrarLog(L"Campo de nota digitado: " +
+                                 textoRotuloControle(*controle) + L" -> " +
+                                 paraWide(nomeNota(valor)) + L".");
                     aplicarValorControle(*controle, valor);
                 }
                 atualizarRotuloEPar(*controle, false);
@@ -2896,6 +3206,9 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
                 int valor = 0;
                 const bool leu = lerInteiroEdit(controle->hwnd, valor);
                 if (leu) {
+                    registrarLog(L"Campo digitado: " +
+                                 textoRotuloControle(*controle) + L" -> " +
+                                 std::to_wstring(valor) + L".");
                     aplicarValorControle(*controle, valor);
                 }
                 atualizarRotuloEPar(*controle, false);
@@ -2921,11 +3234,60 @@ void aoComando(WPARAM wParam, LPARAM lParam) {
     }
 }
 
+// Descarta repetições automáticas de seta/PageUp/PageDown que
+// ficaram enfileiradas pra este deslizador enquanto a interface
+// estava ocupada (prévia, carga, troca de ciclo). Sem isso, ao
+// destravar elas aplicam em rajada e um aperto vira dois passos —
+// duas notas de uma vez. O primeiro aperto nunca é descartado, e
+// segurar a tecla com a interface respondendo continua andando:
+// as repetições novas chegam depois e valem normalmente.
+void descartarRepeticoesEnfileiradas(HWND hwnd) {
+    MSG msg{};
+    while (PeekMessageW(&msg, hwnd, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE)) {
+        if (ehRepeticaoDeTeclaDePasso(
+                static_cast<unsigned int>(msg.wParam),
+                static_cast<long long>(msg.lParam))) {
+            continue; // repetição enfileirada: descarta
+        }
+        // Tecla de verdade enfileirada (Tab, Enter...): devolve pra
+        // fila e para de descartar.
+        PostMessageW(msg.hwnd, msg.message, msg.wParam, msg.lParam);
+        break;
+    }
+}
+
 void aoDeslizador(HWND hwnd, int codigo) {
     Controle* controle = controlePorHwnd(hwnd);
     if (!controle || g_app.construindo || g_app.sincronizando) return;
-    const int valor =
-        static_cast<int>(SendMessageW(hwnd, TBM_GETPOS, 0, 0));
+    const bool linha = codigo == TB_LINEUP || codigo == TB_LINEDOWN;
+    const bool pagina = codigo == TB_PAGEUP || codigo == TB_PAGEDOWN;
+    const bool teclado = linha || pagina;
+    int valor = static_cast<int>(SendMessageW(hwnd, TBM_GETPOS, 0, 0));
+    if (teclado) {
+        // Um aperto de seta anda exatamente um passo (um semitom
+        // no deslizador de nota), nunca dois: se a posição pulou
+        // mais que o passo da tecla, aceita só um passo a partir
+        // do valor anterior e recoloca o deslizador nele.
+        const int passo = linha ? 1 : controle->passoPagina;
+        const int limitado =
+            limitarPassoDeslizador(controle->ultimoValor, valor, passo);
+        if (limitado != valor) {
+            valor = limitado;
+            SendMessageW(hwnd, TBM_SETPOS, TRUE, valor);
+        }
+    }
+    if (codigo == TB_THUMBTRACK) controle->arrastandoMouse = true;
+    const int valorAnterior = controle->ultimoValor;
+    if (valor != valorAnterior) {
+        registrarLog(
+            L"Deslizador " + textoRotuloControle(*controle) + L": " +
+            std::to_wstring(valorAnterior) + L" -> " +
+            std::to_wstring(valor) +
+            (controle->tipo == TipoControle::TrackNota
+                 ? L" (" + paraWide(nomeNota(valor)) + L")"
+                 : L"") +
+            (teclado ? L" (teclado)" : L" (mouse)") + L".");
+    }
     aplicarValorControle(*controle, valor);
     // Sincroniza campo e rótulo e, nos sem limite, expande a faixa
     // antes de encostar na ponta: a próxima seta nunca bate em
@@ -2933,19 +3295,27 @@ void aoDeslizador(HWND hwnd, int codigo) {
     atualizarRotuloEPar(*controle, false, codigo != TB_THUMBTRACK);
     EnsureVisible(hwnd);
     atualizarLinhaDuracao();
-    const bool teclado = codigo == TB_LINEUP || codigo == TB_LINEDOWN ||
-                         codigo == TB_PAGEUP || codigo == TB_PAGEDOWN;
-    if (codigo == TB_ENDTRACK ||
+    // Anúncio de duração/expansão no status: só no fim do arrasto
+    // do mouse ou na primeira expansão por teclado (uma vez). Passo
+    // de seta não anuncia a duração nova a cada aperto, pra não
+    // interromper a leitura do valor pelo NVDA nem ficar "mudando
+    // o tempo" na fala enquanto ele anda nas notas — a linha de
+    // duração continua atualizada na tela, e o anúncio vem ao sair
+    // do campo, terminar o arrasto ou mudar a estrutura.
+    const bool fimDeArrasto =
+        codigo == TB_ENDTRACK && controle->arrastandoMouse;
+    if (codigo == TB_ENDTRACK) controle->arrastandoMouse = false;
+    if (fimDeArrasto ||
         (teclado && controle->expansaoPendenteAnuncio)) {
         anunciarExpansaoEDuracao(*controle);
     }
     agendarAtualizacaoContinua();
     // Prévia sonora de um em um ao mover o deslizador de nota.
     if (controle->tipo == TipoControle::TrackNota &&
-        valor != controle->ultimoValor) {
-        controle->ultimoValor = valor;
+        valor != valorAnterior) {
         previaEvento(controle->instrumento, controle->evento);
     }
+    if (teclado) descartarRepeticoesEnfileiradas(hwnd);
 }
 
 void aoFimDeBuffer(LPARAM lParam) {
@@ -2955,6 +3325,11 @@ void aoFimDeBuffer(LPARAM lParam) {
         for (int i = 0; i < 2; ++i) {
             SlotReproducao& slot = reproducao->slots[i];
             if (&slot.cabecalho != cabecalho) continue;
+            if (cabecalho->dwUser != reproducao->geracao) {
+                // Aviso de fim de uma reprodução já parada: ignora,
+                // sem tocar na reprodução atual.
+                return;
+            }
             slot.naFila = false;
             if (reproducao->saida &&
                 (slot.cabecalho.dwFlags & WHDR_PREPARED)) {
@@ -2967,19 +3342,36 @@ void aoFimDeBuffer(LPARAM lParam) {
                 // alterações, se houver; senão repete a atual.
                 if (reproducao == &g_app.reproducao &&
                     g_app.mixagemPendentePronta) {
-                    converterParaInt16(g_app.mixagemPendente, slot.dados);
+                    // Já vem convertida da thread de renderização:
+                    // aqui é só copiar, sem travar a interface nem
+                    // atrasar a reposição do buffer (o tempo do
+                    // ciclo não engasga na troca).
+                    slot.dados = g_app.mixagemPendente;
                     g_app.mixagemPendentePronta = false;
                 }
                 if (!enfileirarSlot(*reproducao, i)) {
+                    // Erro de som no meio do contínuo não pode matar
+                    // a reprodução até reabrir o aplicativo: para
+                    // limpo, registra e agenda uma nova tentativa
+                    // automática (o contínuo continua marcado).
+                    registrarLog(L"ERRO: o continuo parou ao repor o "
+                                 L"buffer; tentando reiniciar sozinho.");
                     pararReproducao(*reproducao);
-                    SetStatus(L"A reprodução parou por um erro de som.");
+                    SetStatus(L"A reprodução parou por um erro de som. "
+                              L"Vou tentar de novo sozinho; se não "
+                              L"voltar, desmarque e marque Tocar "
+                              L"continuamente.");
+                    agendarAtualizacaoContinua();
                 }
                 return;
             }
             reproducao->tocando = false;
+            reproducao->continuo = false;
+            ++reproducao->geracao;
             waveOutClose(reproducao->saida);
             reproducao->saida = nullptr;
             if (reproducao == &g_app.reproducao) {
+                registrarLog(L"Terminou de tocar (fim natural).");
                 SetStatus(L"Terminou de tocar.");
             }
             return;
@@ -3055,7 +3447,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
         case kMensagemCargaPronta:
             aoCargaPronta();
             return 0;
+        case kMensagemRenderContinuoPronto:
+            aoRenderContinuoPronto();
+            return 0;
         case WM_CLOSE:
+            registrarLog(L"Janela fechando.");
             aguardarCarga();
             pararReproducao(g_app.reproducao);
             pararReproducao(g_app.previa);
@@ -3148,7 +3544,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         for (int i = 0; i < totalArgumentos; ++i) argumentos.push_back(argv[i]);
         LocalFree(argv);
     }
-    if (argumentos.size() > 1) return executarCli(argumentos);
+    abrirLog();
+    registrarLog(L"Aplicativo aberto (Criar Música — Beat).");
+    if (argumentos.size() > 1) {
+        registrarLog(L"Modo de linha de comando: " + argumentos[1]);
+        const int resultadoCli = executarCli(argumentos);
+        registrarLog(L"Aplicativo fechado (linha de comando, código " +
+                     std::to_wstring(resultadoCli) + L").");
+        fecharLog();
+        return resultadoCli;
+    }
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     INITCOMMONCONTROLSEX controles{};
@@ -3204,5 +3609,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     pararReproducao(g_app.reproducao);
     pararReproducao(g_app.previa);
     if (g_app.font) DeleteObject(g_app.font);
+    registrarLog(L"Aplicativo fechado.");
+    fecharLog();
     return static_cast<int>(msg.wParam);
 }

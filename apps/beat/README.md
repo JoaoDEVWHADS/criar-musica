@@ -157,6 +157,34 @@ Há dois tipos de deslizador, e eles não se misturam:
 - **Adicionar instrumento do meu computador**: importa um pack
   próprio (ex.: arrochadeira comprada) só pra esta máquina — ver a
   seção abaixo.
+- **Abrir pasta de logs**: abre a pasta `log` ao lado do
+  aplicativo, onde fica o arquivo de log (ver a seção Log abaixo).
+- Um aperto de seta anda **exatamente um passo** em qualquer
+  deslizador (um semitom no de nota), com uma prévia só — inclusive
+  com o Tocar continuamente ligado. Mexer em qualquer controle com
+  o contínuo marcado **nunca para a reprodução**: só desmarcar a
+  caixa ou apertar Parar. Se um erro de som interromper o ciclo, o
+  aplicativo tenta reiniciar sozinho, e desmarcar e marcar de novo
+  (ou apertar Tocar) sempre consegue reiniciar sem reabrir o
+  aplicativo.
+
+## Log
+
+Na pasta `log`, ao lado do executável, fica o arquivo `log.log`.
+**A cada abertura do aplicativo, o `log.log` é limpo e regravado
+do zero**: tudo que acontecer naquela abertura fica registrado,
+uma linha por evento com data e hora — abertura e fechamento,
+instrumento/nota/batida adicionados e removidos, mudanças de nota
+e de valores, ligar/desligar o Tocar continuamente e cada
+re-renderização do ciclo, tocar/parar, exportação, salvar/abrir
+projeto, importação de instrumento e qualquer erro ou parada de
+reprodução. Na próxima abertura ele é apagado e começa de novo: o
+arquivo guarda só a sessão atual. Se algo der errado, é só mandar
+esse arquivo. Um teto de segurança de 5 MB dentro da sessão evita
+o arquivo estourar num loop de erro (ao bater no teto, ele recomeça
+com um aviso). O log não guarda dados pessoais: caminho de arquivo
+entra só pelo nome, sem a pasta do usuário. O botão **Abrir pasta
+de logs**, no fim da janela, abre essa pasta direto.
 
 ## Valores negativos e zero (o limite é você)
 

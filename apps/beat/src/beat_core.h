@@ -336,6 +336,28 @@ FaixaDeslizante faixaDeslizanteParaValor(int minimoReferencia,
 bool expandirFaixaDeslizante(FaixaDeslizante& faixa, int valor, int margem,
                              int passoExpansao);
 
+// Um aperto de seta anda exatamente um passo. Se a posição nova do
+// deslizador estiver mais longe que "passoMaximo" do valor anterior
+// (repetição de tecla enfileirada enquanto a interface estava
+// ocupada re-renderizando o ciclo do Tocar continuamente, por
+// exemplo), o valor aceito é o anterior mais um passo na direção do
+// movimento — nunca duas notas de uma vez. passoMaximo é o passo da
+// tecla: 1 pras setas (um semitom no deslizador de nota), o passo de
+// página pra PageUp/PageDown.
+int limitarPassoDeslizador(int valorAnterior, int valorNovo,
+                           int passoMaximo);
+
+// true quando a mensagem de tecla é uma REPETIÇÃO automática (tecla
+// segurada, bit 30 do lParam do WM_KEYDOWN ligado) de uma tecla de
+// passo do deslizador: setas (VK_LEFT 0x25, VK_UP 0x26, VK_RIGHT
+// 0x27, VK_DOWN 0x28) e PageUp/PageDown (VK_PRIOR 0x21, VK_NEXT
+// 0x22). A interface descarta essas repetições quando elas ficaram
+// enfileiradas durante uma travada, pra um aperto não virar dois
+// passos quando a interface destrava. O primeiro aperto (bit 30
+// desligado) nunca é descartado.
+bool ehRepeticaoDeTeclaDePasso(unsigned int teclaVirtual,
+                               long long lParamTecla);
+
 // Tetos internos de engenharia (não são limite de controle: o valor
 // digitado nunca é mudado; só a renderização para de expandir além
 // disto pra um valor absurdo não travar o aplicativo).

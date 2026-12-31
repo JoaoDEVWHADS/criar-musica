@@ -1674,6 +1674,32 @@ void testarDeslizantesSemLimiteEExtensaoNota() {
     verificar(expandiu && inicio.maximo > 999999 && inicio.minimo == -16000,
               "digitar começo 999999 expande a faixa e sobra margem");
 
+    // Um aperto de seta anda exatamente um passo: se a posição do
+    // deslizador pular duas notas de uma vez (repetição enfileirada
+    // durante a re-renderização do Tocar continuamente), só um
+    // semitom é aceito, nas duas direções.
+    verificar(beat::limitarPassoDeslizador(60, 61, 1) == 61 &&
+                  beat::limitarPassoDeslizador(60, 62, 1) == 61 &&
+                  beat::limitarPassoDeslizador(60, 59, 1) == 59 &&
+                  beat::limitarPassoDeslizador(60, 58, 1) == 59 &&
+                  beat::limitarPassoDeslizador(60, 60, 1) == 60,
+              "seta no deslizador de nota anda um semitom, nunca dois");
+    verificar(beat::limitarPassoDeslizador(500, 510, 10) == 510 &&
+                  beat::limitarPassoDeslizador(500, 530, 10) == 510 &&
+                  beat::limitarPassoDeslizador(500, 470, 10) == 490 &&
+                  beat::limitarPassoDeslizador(-5, 100, 1) == -4,
+              "PageUp/PageDown anda um passo de página, sem rajada");
+    // Repetição automática de tecla de passo é descartável quando
+    // enfileirada; o primeiro aperto nunca é.
+    const long long repeticao = 1LL << 30;
+    verificar(beat::ehRepeticaoDeTeclaDePasso(0x27, repeticao) &&
+                  beat::ehRepeticaoDeTeclaDePasso(0x25, repeticao) &&
+                  beat::ehRepeticaoDeTeclaDePasso(0x21, repeticao) &&
+                  beat::ehRepeticaoDeTeclaDePasso(0x22, repeticao) &&
+                  !beat::ehRepeticaoDeTeclaDePasso(0x27, 0) &&
+                  !beat::ehRepeticaoDeTeclaDePasso(0x09, repeticao),
+              "repetição de seta enfileirada é reconhecida, aperto não");
+
     // Extensão da nota melódica: da amostrada mais grave à aguda.
     beat::InstrumentoDef kalimba;
     kalimba.id = "kalimba";

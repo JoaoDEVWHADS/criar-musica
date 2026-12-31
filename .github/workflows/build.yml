@@ -103,7 +103,7 @@ jobs:
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $versao = $env:GITHUB_REF -replace "refs/tags/", ""
           } else {
-            $versao = "v0.1.0"
+            $versao = "v0.1.1"
           }
           $nomeZip = "CriarMusicaBeat-$versao-win64.zip"
           "NOME_ZIP=$nomeZip" | Out-File -FilePath $env:GITHUB_ENV -Append

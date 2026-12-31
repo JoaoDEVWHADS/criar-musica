@@ -1516,6 +1516,34 @@ FaixaDeslizante faixaDeslizanteParaValor(int minimoReferencia,
     return faixa;
 }
 
+int limitarPassoDeslizador(int valorAnterior, int valorNovo,
+                           int passoMaximo) {
+    const long long passo = std::max(1, passoMaximo);
+    const long long delta = static_cast<long long>(valorNovo) -
+                            static_cast<long long>(valorAnterior);
+    if (delta > passo) {
+        return static_cast<int>(static_cast<long long>(valorAnterior) +
+                                passo);
+    }
+    if (delta < -passo) {
+        return static_cast<int>(static_cast<long long>(valorAnterior) -
+                                passo);
+    }
+    return valorNovo;
+}
+
+bool ehRepeticaoDeTeclaDePasso(unsigned int teclaVirtual,
+                               long long lParamTecla) {
+    const bool teclaDePasso = teclaVirtual == 0x25 || // VK_LEFT
+                              teclaVirtual == 0x26 || // VK_UP
+                              teclaVirtual == 0x27 || // VK_RIGHT
+                              teclaVirtual == 0x28 || // VK_DOWN
+                              teclaVirtual == 0x21 || // VK_PRIOR (PageUp)
+                              teclaVirtual == 0x22;   // VK_NEXT (PageDown)
+    const bool repeticao = (lParamTecla & (1LL << 30)) != 0;
+    return teclaDePasso && repeticao;
+}
+
 // ==================================================================
 // Modelo
 // ==================================================================
