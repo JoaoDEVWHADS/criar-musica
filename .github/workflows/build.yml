@@ -1,0 +1,151 @@
+# Build do Criar Música — Beat no Windows: compila com MSVC (runtime
+# estático), roda os testes do núcleo, compila o LAME 3.100 oficial
+# (fonte com SHA-256 pinado) no MSYS2/MinGW estático, monta o zip com
+# exe + lame.exe + instrumentos/ + licenças, valida a exportação MP3
+# pelo CLI e sobe o artifact. Em tag v*, cria a Release com o zip.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Configurar o CMake (MSVC x64)
+        run: cmake -S . -B build -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release
+
+      - name: Rodar os testes do núcleo
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Baixar o fonte oficial do LAME 3.100 e conferir o SHA-256
+        shell: pwsh
+        run: |
+          $url = "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+          $esperado = "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+          Invoke-WebRequest -Uri $url -OutFile lame-3.100.tar.gz
+          $obtido = (Get-FileHash lame-3.100.tar.gz -Algorithm SHA256).Hash.ToLower()
+          Write-Host "SHA-256 obtido:   $obtido"
+          Write-Host "SHA-256 esperado: $esperado"
+          if ($obtido -ne $esperado) {
+            throw "SHA-256 do LAME não confere; abortando."
+          }
+          tar -xzf lame-3.100.tar.gz
+
+      - name: Preparar o MSYS2 (MinGW 64 bits)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            make
+
+      - name: Compilar o lame.exe estático
+        shell: msys2 {0}
+        run: |
+          cd lame-3.100
+          ./configure --disable-shared --enable-static --disable-decoder \
+            --disable-gtktest --disable-nasm \
+            CFLAGS="-O2" LDFLAGS="-static"
+          make -j4
+          cp frontend/lame.exe ../lame.exe
+          ls -la ../lame.exe
+
+      - name: Conferir que o lame.exe roda sozinho (sem DLL do MSYS2)
+        shell: pwsh
+        run: |
+          $processo = Start-Process -FilePath .\lame.exe -ArgumentList "--version" -Wait -PassThru -NoNewWindow
+          if ($processo.ExitCode -ne 0) { throw "lame.exe --version falhou." }
+
+      - name: Montar o zip
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $versao = $env:GITHUB_REF -replace "refs/tags/", ""
+          } else {
+            $versao = "v0.1.0"
+          }
+          $nomeZip = "CriarMusicaBeat-$versao-win64.zip"
+          "NOME_ZIP=$nomeZip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          New-Item -ItemType Directory -Force dist/CriarMusicaBeat | Out-Null
+          Copy-Item build/Release/CriarMusicaBeat.exe dist/CriarMusicaBeat/
+          Copy-Item lame.exe dist/CriarMusicaBeat/
+          if (Test-Path instrumentos) {
+            Copy-Item instrumentos dist/CriarMusicaBeat/ -Recurse
+          } else {
+            Write-Warning "Pasta instrumentos/ ainda não existe no repo; zip vai sem ela (o app usa síntese de reserva)."
+            New-Item -ItemType Directory -Force dist/CriarMusicaBeat/instrumentos | Out-Null
+          }
+          New-Item -ItemType Directory -Force dist/CriarMusicaBeat/licencas | Out-Null
+          Copy-Item lame-3.100/COPYING dist/CriarMusicaBeat/licencas/LICENCA-LAME.txt
+          @"
+          Criar Música — Beat
+          ===================
+
+          O aplicativo abre vazio: aperte Adicionar instrumento para começar.
+          Todos os tempos são milissegundos diretos.
+
+          Exportar grava sempre o projeto inteiro, todos os instrumentos
+          alinhados, em MP3 (ou WAV, se você escolher o formato).
+
+          O arquivo lame.exe ao lado do aplicativo é o codificador MP3
+          LAME 3.100, distribuído sob a licença LGPL (texto em
+          licencas/LICENCA-LAME.txt). Fonte oficial:
+          https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+          "@ | Out-File -FilePath dist/CriarMusicaBeat/LEIA-ME.txt -Encoding utf8
+          Compress-Archive -Path dist/CriarMusicaBeat/* -DestinationPath $nomeZip -Force
+          Get-Item $nomeZip | Select-Object Name, Length
+
+      - name: Validar o CLI (listar instrumentos e exportar MP3 de teste)
+        shell: pwsh
+        run: |
+          $exe = "dist/CriarMusicaBeat/CriarMusicaBeat.exe"
+          $listar = Start-Process -FilePath $exe -ArgumentList "--listar-instrumentos" -Wait -PassThru -NoNewWindow
+          if ($listar.ExitCode -ne 0) { throw "--listar-instrumentos falhou." }
+          $exportar = Start-Process -FilePath $exe -ArgumentList "--exportar-teste-interno", "teste-interno.mp3" -Wait -PassThru -NoNewWindow
+          if ($exportar.ExitCode -ne 0) { throw "--exportar-teste-interno falhou." }
+          python -c @"
+          import os, sys
+          caminho = 'teste-interno.mp3'
+          tamanho = os.path.getsize(caminho)
+          with open(caminho, 'rb') as f:
+              cabeca = f.read(3)
+          eh_id3 = cabeca[:3] == b'ID3'
+          eh_frame = len(cabeca) >= 2 and cabeca[0] == 0xFF and (cabeca[1] & 0xE0) == 0xE0
+          print(f'MP3 de teste: {tamanho} bytes, comeca com {cabeca!r}')
+          if tamanho <= 0 or not (eh_id3 or eh_frame):
+              sys.exit('Arquivo exportado nao e um MP3 de verdade.')
+          print('MP3 valido (ID3 ou sincronia de frame).')
+          "@
+          if ($LASTEXITCODE -ne 0) { throw "Validação do MP3 falhou." }
+
+      - name: Subir o zip como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NOME_ZIP }}
+          path: ${{ env.NOME_ZIP }}
+
+      - name: Criar a Release (só em tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF -replace "refs/tags/", ""
+          gh release create $tag $env:NOME_ZIP --title "Criar Música — Beat $tag" --notes "Aplicativo de beat para Windows (64 bits). Abre vazio: aperte Adicionar instrumento para começar. Exporta o projeto inteiro em MP3. Descompacte o zip e abra o CriarMusicaBeat.exe, mantendo o lame.exe e a pasta instrumentos ao lado dele."
+          if ($LASTEXITCODE -ne 0) {
+            gh release upload $tag $env:NOME_ZIP --clobber
+          }

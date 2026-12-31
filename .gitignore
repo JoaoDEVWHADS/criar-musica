@@ -1,0 +1,14 @@
+# Build local e do CI
+/build/
+/dist/
+*.zip
+*.user
+.vs/
+
+# LAME baixado e compilado no CI (nunca commitado)
+/lame-3.100/
+/lame-3.100.tar.gz
+/lame.exe
+
+# Áudio exportado em teste local
+*.mp3
