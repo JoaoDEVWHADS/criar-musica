@@ -213,6 +213,12 @@ struct Reproducao {
     unsigned long geracao = 0;
 };
 
+// Mensagens internas da janela (threads avisando a interface e
+// reconstrução adiada).
+constexpr UINT kMensagemCargaPronta = WM_APP + 1;
+constexpr UINT kMensagemRenderContinuoPronto = WM_APP + 2;
+constexpr UINT kMensagemReconstruir = WM_APP + 3;
+
 struct App {
     HWND window = nullptr;
     HWND statusLabel = nullptr;
@@ -1607,9 +1613,6 @@ void lerInterface() {
 // "pronto". Prévia pedida durante a carga fica pendente (vale a
 // última, com o valor atual da nota/peça) e toca ao ficar pronto.
 // ------------------------------------------------------------------
-constexpr UINT kMensagemCargaPronta = WM_APP + 1;
-constexpr UINT kMensagemRenderContinuoPronto = WM_APP + 2;
-constexpr UINT kMensagemReconstruir = WM_APP + 3;
 
 void previaEvento(int instrumento, int evento);
 bool tentarIniciarContinuo();
